@@ -220,8 +220,8 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
-		o = s.taboption('general', form.Flag, 'direct_nft_bypass', _('啟用 cgroupv2 + nftables 進程旁路'),
-			_('僅對測速進程生效（不影響 LAN 設備），可讓 CloudflareST 繞過 REDIRECT / TPROXY / TUN 攔截。'));
+		o = s.taboption('general', form.Flag, 'direct_nft_bypass', _('啟用 cgroupv2 + nftables 代理鏈旁路'),
+			_('僅對測速進程生效（不影響 LAN 設備），自動對代理插件 output 鏈插入臨時 return 並繞過 TUN。'));
 		o.depends('direct_connect', '1');
 		o.default = '1';
 
@@ -271,12 +271,21 @@ return view.extend({
 		o = s.taboption('general', form.Value, 'output_file', _('本地輸出檔案路徑'));
 		o.default = '/etc/cfip/best_ips.txt';
 
+		o = s.taboption('general', form.Value, 'min_latency', _('最小平均延遲下限 (ms，過濾本機代理迴環)'),
+			_('設為 1 可自動過濾小於 1 ms 的本機代理迴環假延遲；設為 0 則不限制。'));
+		o.datatype = 'uinteger';
+		o.default = '1';
+
 		o = s.taboption('general', form.Value, 'max_latency', _('最大平均延遲上限 (ms)'));
 		o.datatype = 'uinteger';
 		o.default = '250';
 
 		o = s.taboption('general', form.Value, 'min_speed', _('最低下載速度下限 (MB/s，0 表示不限)'));
 		o.default = '0';
+
+		o = s.taboption('general', form.Flag, 'filter_zero_speed', _('過濾下載失敗（0.00 MB/s / N/A）節點'),
+			_('開啟後只要有有效下載測速結果，會自動排除下載速度為 0.00 MB/s 的失敗 IP。'));
+		o.default = '1';
 
 		o = s.taboption('general', form.Value, 'threads', _('延遲測速並發線程數'));
 		o.datatype = 'range(1,1000)';
