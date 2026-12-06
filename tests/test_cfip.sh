@@ -109,8 +109,22 @@ cp "$REPO_ROOT/root/usr/libexec/cfip/sources.sh" "$TMP_TEST_DIR/sources.sh"
 # shellcheck disable=SC1091
 . "$TMP_TEST_DIR/gh_sync.sh"
 
-# Test 1: Source normalization & deduplication
-printf 'include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\\n1.1.1.1\\n1.1.1.1\\n104.16.0.0/13 # cf\\nbad_entry\n' > "$MOCK_UCI_FILE"
+# Test 1: Mixed source auto-detection (IP + CIDR + URL) & deduplication
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+out=""
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+	esac
+	prev="$arg"
+done
+printf '1.0.0.1\n104.16.0.0/13\n' > "$out"
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+
+printf 'include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\\n1.1.1.1\\n1.1.1.1\\n104.16.0.0/13 # cf\\nhttps://example.com/list.txt # sub\\nbad_entry\n' > "$MOCK_UCI_FILE"
 SRC_OUT="$TMP_TEST_DIR/src.txt"
 if ! cfip_collect_sources "$SRC_OUT"; then
 	echo "FAIL Test 1: cfip_collect_sources returned non-zero"
@@ -118,12 +132,12 @@ if ! cfip_collect_sources "$SRC_OUT"; then
 	exit 1
 fi
 LINE_COUNT="$(wc -l < "$SRC_OUT" | tr -d ' ')"
-if [ "$LINE_COUNT" != "2" ]; then
-	echo "FAIL Test 1: expected 2 unique sources, got $LINE_COUNT"
+if [ "$LINE_COUNT" != "3" ]; then
+	echo "FAIL Test 1: expected 3 unique sources (1.1.1.1, 104.16.0.0/13, 1.0.0.1), got $LINE_COUNT"
 	cat "$SRC_OUT"
 	exit 1
 fi
-echo "PASS Test 1: source normalization & deduplication"
+echo "PASS Test 1: mixed source auto-detection (IP + CIDR + URL) & deduplication"
 
 # Test 2: Token redaction in logs
 export CFIP_SECRET_TOKEN="super_secret_token_999"
