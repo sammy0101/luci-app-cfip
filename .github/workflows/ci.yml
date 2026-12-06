@@ -50,7 +50,7 @@ jobs:
             echo "Checking $f"
             dash -n "$f"
           done
-          shellcheck -s sh root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh
+          shellcheck -s dash root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh
 
       - name: Run unit and circuit-breaker tests
         run: |
