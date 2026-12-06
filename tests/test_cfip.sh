@@ -13,13 +13,17 @@ trap cleanup EXIT INT TERM
 # Create lightweight OpenWrt UCI/jshn/jsonfilter mocks for host CI testing
 cat > "$TMP_TEST_DIR/bin/uci" <<'EOF'
 #!/bin/sh
-# Minimal mock reading simple key=value file at $MOCK_UCI_FILE
-[ "$1" = "-q" ] && shift
-cmd="$1"; shift || true
-key="$1"; shift || true
+# Minimal mock reading key=value file at $MOCK_UCI_FILE (supports escaped \n for multiline values)
+[ "${1:-}" = "-q" ] && shift
+cmd="${1:-}"; shift || true
+key="${1:-}"; shift || true
 key="${key#cfip.main.}"
-if [ "$cmd" = "get" ] && [ -f "$MOCK_UCI_FILE" ]; then
-	awk -F'=' -v k="$key" '$1 == k { print substr($0, length(k) + 2) }' "$MOCK_UCI_FILE"
+if [ "$cmd" = "get" ] && [ -f "${MOCK_UCI_FILE:-}" ]; then
+	awk -F'=' -v k="$key" '$1 == k {
+		v = substr($0, length(k) + 2)
+		gsub(/\\n/, "\n", v)
+		print v
+	}' "$MOCK_UCI_FILE"
 fi
 EOF
 chmod +x "$TMP_TEST_DIR/bin/uci"
@@ -85,9 +89,13 @@ cp "$REPO_ROOT/root/usr/libexec/cfip/sources.sh" "$TMP_TEST_DIR/sources.sh"
 . "$TMP_TEST_DIR/gh_sync.sh"
 
 # Test 1: Source normalization & deduplication
-printf "include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\n1.1.1.1\n1.1.1.1\n104.16.0.0/13 # cf\nbad_entry\n" > "$MOCK_UCI_FILE"
+printf 'include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\\n1.1.1.1\\n1.1.1.1\\n104.16.0.0/13 # cf\\nbad_entry\n' > "$MOCK_UCI_FILE"
 SRC_OUT="$TMP_TEST_DIR/src.txt"
-cfip_collect_sources "$SRC_OUT"
+if ! cfip_collect_sources "$SRC_OUT"; then
+	echo "FAIL Test 1: cfip_collect_sources returned non-zero"
+	cat "$CFIP_LOG_FILE" || true
+	exit 1
+fi
 LINE_COUNT="$(wc -l < "$SRC_OUT" | tr -d ' ')"
 if [ "$LINE_COUNT" != "2" ]; then
 	echo "FAIL Test 1: expected 2 unique sources, got $LINE_COUNT"
@@ -126,6 +134,7 @@ cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
 #!/bin/sh
 out=""
 method="GET"
+prev=""
 for arg in "$@"; do
 	case "$prev" in
 		-o) out="$arg" ;;
@@ -172,3 +181,27 @@ if [ "$RC" != "0" ]; then
 	exit 1
 fi
 echo "PASS Test 4: GitHub sync sha check, skip unchanged, and PUT upload"
+
+# Test 5: Valid CSV result formatting (top_n limit + ip_comment + JSON validity)
+VALID_CSV="$TMP_TEST_DIR/valid.csv"
+cat > "$VALID_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+104.16.1.1,4,4,0.00%,42.5,18.20,SJC
+104.16.2.2,4,4,0.00%,51.0,15.40,HKG
+104.16.3.3,4,4,0.00%,65.0,11.10,NRT
+EOF
+if ! cfip_format_results "$VALID_CSV" 2 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json"; then
+	echo "FAIL Test 5: cfip_format_results failed on valid CSV"
+	exit 1
+fi
+if [ "$(wc -l < "$TMP_TEST_DIR/fmt.txt" | tr -d ' ')" != "2" ]; then
+	echo "FAIL Test 5: expected top_n=2 lines"
+	cat "$TMP_TEST_DIR/fmt.txt"
+	exit 1
+fi
+if [ "$(jsonfilter -i "$TMP_TEST_DIR/fmt.json" -e '@.count')" != "2" ]; then
+	echo "FAIL Test 5: expected JSON count=2"
+	cat "$TMP_TEST_DIR/fmt.json"
+	exit 1
+fi
+echo "PASS Test 5: valid CSV formatting and top_n truncation"
