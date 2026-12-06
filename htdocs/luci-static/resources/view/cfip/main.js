@@ -49,6 +49,139 @@ var callClearLog = rpc.declare({
 	expect: {}
 });
 
+var COLO_GROUPS = [
+	{
+		region: '亞太地區',
+		items: [
+			['HKG', '香港'], ['TPE', '台北'], ['KHH', '高雄'], ['MFM', '澳門'],
+			['NRT', '東京'], ['KIX', '大阪'], ['FUK', '福岡'], ['OKA', '沖繩'],
+			['ICN', '首爾'], ['SIN', '新加坡'], ['KUL', '吉隆坡'], ['BKK', '曼谷'],
+			['MNL', '馬尼拉'], ['CGK', '雅加達'], ['HAN', '河內'], ['SGN', '胡志明市'],
+			['DEL', '新德里'], ['BOM', '孟買'], ['MAA', '清奈']
+		]
+	},
+	{
+		region: '北美洲',
+		items: [
+			['SJC', '聖荷西'], ['LAX', '洛杉磯'], ['SEA', '西雅圖'], ['SFO', '舊金山'],
+			['ORD', '芝加哥'], ['DFW', '達拉斯'], ['IAH', '休士頓'], ['IAD', '華盛頓'],
+			['EWR', '紐瓦克'], ['JFK', '紐約'], ['BOS', '波士頓'], ['ATL', '亞特蘭大'],
+			['MIA', '邁阿密'], ['DEN', '丹佛'], ['PHX', '鳳凰城'], ['LAS', '拉斯維加斯'],
+			['YYZ', '多倫多'], ['YVR', '溫哥華'], ['YUL', '蒙特婁']
+		]
+	},
+	{
+		region: '歐洲地區',
+		items: [
+			['LHR', '倫敦'], ['MAN', '曼徹斯特'], ['FRA', '法蘭克福'], ['MUC', '慕尼黑'],
+			['DUS', '杜塞道夫'], ['AMS', '阿姆斯特丹'], ['CDG', '巴黎'], ['MRS', '馬賽'],
+			['MAD', '馬德里'], ['BCN', '巴塞隆納'], ['MXP', '米蘭'], ['FCO', '羅馬'],
+			['ZRH', '蘇黎世'], ['VIE', '維也納'], ['WAW', '華沙'], ['PRG', '布拉格'],
+			['ARN', '斯德哥爾摩'], ['CPH', '哥本哈根'], ['OSL', '奧斯陸'], ['HEL', '赫爾辛基'],
+			['DUB', '都柏林'], ['IST', '伊斯坦堡']
+		]
+	},
+	{
+		region: '大洋洲、中東與其他',
+		items: [
+			['SYD', '雪梨'], ['MEL', '墨爾本'], ['BNE', '布里斯本'], ['PER', '伯斯'],
+			['AKL', '奧克蘭'], ['DXB', '杜拜'], ['DOH', '杜哈'], ['GRU', '聖保羅'],
+			['JNB', '約翰尼斯堡']
+		]
+	}
+];
+
+function parseColoList(val) {
+	return String(val || '')
+		.toUpperCase()
+		.split(',')
+		.map(function(s) { return s.replace(/[^A-Z]/g, ''); })
+		.filter(function(s) { return s.length > 0; });
+}
+
+function setInputValue(inputEl, newVal) {
+	if (!inputEl)
+		return;
+	inputEl.value = newVal;
+	inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+	inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function showColoModal(inputEl) {
+	var badgeEls = [];
+
+	function refreshBadges() {
+		var selected = parseColoList(inputEl ? inputEl.value : '');
+		badgeEls.forEach(function(entry) {
+			var active = selected.indexOf(entry.code) !== -1;
+			entry.btn.style.background = active ? '#0069d9' : '';
+			entry.btn.style.color = active ? '#fff' : '';
+			entry.btn.style.borderColor = active ? '#0062cc' : '';
+		});
+	}
+
+	var groupNodes = COLO_GROUPS.map(function(grp) {
+		var btns = grp.items.map(function(pair) {
+			var code = pair[0];
+			var city = pair[1];
+			var btn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button',
+				'style': 'margin:3px; padding:4px 8px; font-size:12px;',
+				'click': function() {
+					var list = parseColoList(inputEl ? inputEl.value : '');
+					var idx = list.indexOf(code);
+					if (idx === -1)
+						list.push(code);
+					else
+						list.splice(idx, 1);
+					setInputValue(inputEl, list.join(','));
+					refreshBadges();
+				}
+			}, code + ' ' + city);
+			badgeEls.push({ code: code, btn: btn });
+			return btn;
+		});
+
+		return E('div', { 'style': 'margin-bottom:12px;' }, [
+			E('h4', { 'style': 'margin:6px 0;' }, _(grp.region)),
+			E('div', { 'style': 'display:flex; flex-wrap:wrap;' }, btns)
+		]);
+	});
+
+	refreshBadges();
+
+	ui.showModal(_('Cloudflare 機房代碼對照表 (-cfcolo)'), [
+		E('p', {}, _('點擊機房標籤即可快速加入或移除；不選擇（留空）代表不限制機房。')),
+		E('div', { 'style': 'margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap;' }, [
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-action',
+				'click': function() {
+					setInputValue(inputEl, 'NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD');
+					refreshBadges();
+				}
+			}, _('填入常用非香港 (日/韓/新/台/美)')),
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-reset',
+				'click': function() {
+					setInputValue(inputEl, '');
+					refreshBadges();
+				}
+			}, _('清空全部'))
+		]),
+		E('div', { 'style': 'max-height:58vh; overflow-y:auto; padding-right:4px;' }, groupNodes),
+		E('div', { 'class': 'right', 'style': 'margin-top:12px;' }, [
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-positive',
+				'click': ui.hideModal
+			}, _('完成並關閉'))
+		])
+	]);
+}
+
 function formatPhase(phase) {
 	var map = {
 		idle: _('空閒待命'),
@@ -264,9 +397,27 @@ return view.extend({
 		o.default = '0';
 
 		o = s.taboption('general', form.Value, 'cfcolo', _('指定機房代碼 (-cfcolo，留空不限地區)'),
-			_('以英文逗號分隔三字機場代碼，例如 NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD；填入時會自動套用 HTTPing 過濾。'));
+			_('點擊右側「?」按鈕可開啟完整機房中英文對照表並點選；多個代碼以英文逗號分隔。'));
 		o.depends('httping', '1');
 		o.placeholder = 'NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD';
+		o.renderWidget = function(section_id, option_index, cfgvalue) {
+			var widget = form.Value.prototype.renderWidget.apply(this, [section_id, option_index, cfgvalue]);
+			var inputEl = (widget.tagName === 'INPUT') ? widget : (widget.querySelector('input') || widget);
+			var helpBtn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-neutral',
+				'style': 'margin-left:6px; min-width:30px; font-weight:bold;',
+				'title': _('檢視 Cloudflare 機房代碼對照表'),
+				'click': function(ev) {
+					ev.preventDefault();
+					showColoModal(inputEl);
+				}
+			}, '?');
+			return E('div', { 'style': 'display:flex; align-items:center; flex-wrap:nowrap;' }, [
+				widget,
+				helpBtn
+			]);
+		};
 
 		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
 		o.datatype = 'range(1,200)';
