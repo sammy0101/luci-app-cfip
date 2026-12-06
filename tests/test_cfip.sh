@@ -218,7 +218,7 @@ IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区�
 104.16.2.2,4,4,0.00%,51.0,15.40,HKG
 104.16.3.3,4,4,0.00%,65.0,11.10,NRT
 EOF
-if ! cfip_format_results "$VALID_CSV" 2 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json"; then
+if ! cfip_format_results "$VALID_CSV" 2 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json" 1; then
 	echo "FAIL Test 5: cfip_format_results failed on valid CSV"
 	exit 1
 fi
@@ -261,3 +261,22 @@ if [ -n "${http_proxy:-}" ] || [ -n "${https_proxy:-}" ]; then
 	exit 1
 fi
 echo "PASS Test 6: GitHub proxy preset/custom resolution & direct env scrubbing"
+
+# Test 7: Zero-speed (0.00 MB/s / N/A) rows are filtered when valid rows exist
+MIXED_CSV="$TMP_TEST_DIR/mixed.csv"
+cat > "$MIXED_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.68.13.149,4,4,0.00%,1.80,0.00,N/A
+104.16.1.1,4,4,0.00%,35.0,18.20,HKG
+104.16.2.2,4,4,0.00%,41.0,15.40,HKG
+EOF
+if ! cfip_format_results "$MIXED_CSV" 2 "ip_only" "$TMP_TEST_DIR/mix.txt" "$TMP_TEST_DIR/mix.json" 1; then
+	echo "FAIL Test 7: cfip_format_results failed on mixed CSV"
+	exit 1
+fi
+if grep -q "172.68.13.149" "$TMP_TEST_DIR/mix.txt" || [ "$(wc -l < "$TMP_TEST_DIR/mix.txt" | tr -d ' ')" != "2" ]; then
+	echo "FAIL Test 7: 0.00 MB/s row should be filtered out"
+	cat "$TMP_TEST_DIR/mix.txt"
+	exit 1
+fi
+echo "PASS Test 7: zero-speed (0.00 MB/s / N/A) filtering"
