@@ -87,7 +87,7 @@ cfip_probe_cfst() {
 		set -- "$@" -sl "$min_speed"
 	fi
 
-	cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tl $max_latency -dn $test_dn"
+	cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tl $max_latency -dn $test_dn (direct=$CFIP_DIRECT_ACTIVE)"
 	"$cfst_bin" "$@" >/dev/null 2>&1 || return 1
 	[ -s "$raw_csv" ]
 }
@@ -99,6 +99,8 @@ cfip_probe_curl() {
 	local min_speed="$4"
 	local speed_url="$5"
 	local top_n="$6"
+	local direct_connect="${7:-1}"
+	local wan_dev="${8:-}"
 	local sample_file="${raw_csv}.samples.$$"
 	local tmp_unsorted="${raw_csv}.unsorted.$$"
 	local host
@@ -111,7 +113,7 @@ cfip_probe_curl() {
 	cfip_sample_candidates_from_sources "$source_file" "$sample_file" 48
 	: > "$tmp_unsorted"
 
-	cfip_log INFO "Running built-in curl probe against $(wc -l < "$sample_file") sampled candidates (host=$host)"
+	cfip_log INFO "Running built-in curl probe against $(wc -l < "$sample_file") candidates (host=$host, direct=$direct_connect, wan=${wan_dev:-auto})"
 
 	while IFS= read -r ip; do
 		[ -z "$ip" ] && continue
@@ -120,11 +122,18 @@ cfip_probe_curl() {
 			*:*) resolve_ip="[$ip]" ;;
 		esac
 
-		local metrics ttfb_s speed_bps lat_ms speed_mbs
-		metrics="$(curl -sS -o /dev/null --connect-timeout 2 --max-time 5 \
+		set -- -sS -o /dev/null --connect-timeout 2 --max-time 5 \
 			--resolve "${host}:443:${resolve_ip}" \
-			-w '%{http_code} %{time_starttransfer} %{speed_download}' \
-			"$speed_url" 2>/dev/null || echo '000 9.999 0')"
+			-w '%{http_code} %{time_starttransfer} %{speed_download}'
+		if [ "$direct_connect" = "1" ]; then
+			set -- "$@" --noproxy '*'
+			if [ -n "$wan_dev" ]; then
+				set -- "$@" --interface "$wan_dev"
+			fi
+		fi
+
+		local metrics ttfb_s speed_bps lat_ms speed_mbs
+		metrics="$(curl "$@" "$speed_url" 2>/dev/null || echo '000 9.999 0')"
 
 		local code
 		code="$(printf '%s' "$metrics" | awk '{print $1}')"
@@ -228,6 +237,7 @@ cfip_run_probe() {
 	local out_json="$3"
 
 	local probe_mode cfst_bin threads max_latency min_speed speed_url top_n out_format
+	local direct_connect direct_nft wan_dev
 	probe_mode="$(cfip_uci_get probe_mode 'auto')"
 	cfst_bin="$(cfip_uci_get cfst_bin '/usr/bin/cfst')"
 	threads="$(cfip_uci_get threads '200')"
@@ -236,6 +246,15 @@ cfip_run_probe() {
 	speed_url="$(cfip_uci_get speed_url 'https://speed.cloudflare.com/__down?bytes=50000000')"
 	top_n="$(cfip_uci_get top_n '10')"
 	out_format="$(cfip_uci_get output_format 'ip_only')"
+	direct_connect="$(cfip_uci_get direct_connect '1')"
+	direct_nft="$(cfip_uci_get direct_nft_bypass '1')"
+	wan_dev=""
+
+	if [ "$direct_connect" = "1" ]; then
+		wan_dev="$(cfip_detect_wan_dev)"
+		cfip_log INFO "Direct connect enabled (wan_dev=${wan_dev:-none}, nft_bypass=$direct_nft)"
+		cfip_direct_enter "$direct_nft"
+	fi
 
 	local raw_csv="${CFIP_RUN_DIR}/probe_raw.$$.csv"
 	local ok=1
@@ -250,17 +269,21 @@ cfip_run_probe() {
 			fi
 			;;
 		curl)
-			cfip_probe_curl "$source_file" "$raw_csv" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
+			cfip_probe_curl "$source_file" "$raw_csv" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" && ok=0
 			;;
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
 				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
-				cfip_probe_curl "$source_file" "$raw_csv" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
+				cfip_probe_curl "$source_file" "$raw_csv" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" && ok=0
 			fi
 			;;
 	esac
+
+	if [ "$direct_connect" = "1" ]; then
+		cfip_direct_leave
+	fi
 
 	if [ "$ok" -ne 0 ]; then
 		rm -f "$raw_csv"
