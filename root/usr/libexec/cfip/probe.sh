@@ -293,9 +293,9 @@ cfip_format_results() {
 			awk -F'|' '{
 				lat_int = sprintf("%.0f", $4 + 0)
 				if ($6 != "" && $6 != "N/A" && $6 != "CURL") {
-					printf "%s#%s:%sms_%sMB/s\n", $2, $6, lat_int, $5
+					printf "%s#%s:%sms | %s MB/s\n", $2, $6, lat_int, $5
 				} else {
-					printf "%s#%sms_%sMB/s\n", $2, lat_int, $5
+					printf "%s#%sms | %s MB/s\n", $2, lat_int, $5
 				}
 			}' "$clean_rows" > "$out_txt"
 			;;
