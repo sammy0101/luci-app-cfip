@@ -109,7 +109,7 @@ cp "$REPO_ROOT/root/usr/libexec/cfip/sources.sh" "$TMP_TEST_DIR/sources.sh"
 # shellcheck disable=SC1091
 . "$TMP_TEST_DIR/gh_sync.sh"
 
-# Test 1: Mixed source auto-detection (IP + CIDR + URL) & deduplication
+# Test 1: Mixed source auto-detection (IP, IP:PORT#note, [IPv6]:PORT, CIDR, URL) & deduplication
 cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
 #!/bin/sh
 out=""
@@ -120,11 +120,11 @@ for arg in "$@"; do
 	esac
 	prev="$arg"
 done
-printf '1.0.0.1\n104.16.0.0/13\n' > "$out"
+printf '1.0.0.1:443#SG\n104.16.0.0/13\n[2606:4700::1]:443#US\n' > "$out"
 EOF
 chmod +x "$TMP_TEST_DIR/bin/curl"
 
-printf 'include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\\n1.1.1.1\\n1.1.1.1\\n104.16.0.0/13 # cf\\nhttps://example.com/list.txt # sub\\nbad_entry\n' > "$MOCK_UCI_FILE"
+printf 'include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\\n1.1.1.1:443#HK\\n1.1.1.1\\n104.16.0.0/13 # cf\\nhttps://example.com/list.txt # sub\\nbad_entry\n' > "$MOCK_UCI_FILE"
 SRC_OUT="$TMP_TEST_DIR/src.txt"
 if ! cfip_collect_sources "$SRC_OUT"; then
 	echo "FAIL Test 1: cfip_collect_sources returned non-zero"
@@ -132,12 +132,12 @@ if ! cfip_collect_sources "$SRC_OUT"; then
 	exit 1
 fi
 LINE_COUNT="$(wc -l < "$SRC_OUT" | tr -d ' ')"
-if [ "$LINE_COUNT" != "3" ]; then
-	echo "FAIL Test 1: expected 3 unique sources (1.1.1.1, 104.16.0.0/13, 1.0.0.1), got $LINE_COUNT"
+if [ "$LINE_COUNT" != "4" ]; then
+	echo "FAIL Test 1: expected 4 unique sources, got $LINE_COUNT"
 	cat "$SRC_OUT"
 	exit 1
 fi
-echo "PASS Test 1: mixed source auto-detection (IP + CIDR + URL) & deduplication"
+echo "PASS Test 1: mixed source auto-detection (IP:PORT, IPv6, CIDR, URL) & deduplication"
 
 # Test 2: Token redaction in logs
 export CFIP_SECRET_TOKEN="super_secret_token_999"
@@ -224,16 +224,21 @@ if [ "$RC" != "0" ]; then
 fi
 echo "PASS Test 4: GitHub sync sha check, skip unchanged, and PUT upload"
 
-# Test 5: Valid CSV result formatting (top_n limit + ip_comment + JSON validity)
+# Test 5: Valid CSV result formatting (ORD(芝加哥):39ms_109.79MB/s + top_n + JSON validity)
 VALID_CSV="$TMP_TEST_DIR/valid.csv"
 cat > "$VALID_CSV" <<'EOF'
 IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
-104.16.1.1,4,4,0.00%,42.5,18.20,SJC
+172.66.194.165,4,4,0.00%,39.12,109.79,ORD
 104.16.2.2,4,4,0.00%,51.0,15.40,HKG
 104.16.3.3,4,4,0.00%,65.0,11.10,NRT
 EOF
 if ! cfip_format_results "$VALID_CSV" 2 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json" 1; then
 	echo "FAIL Test 5: cfip_format_results failed on valid CSV"
+	exit 1
+fi
+FIRST_LINE="$(head -n 1 "$TMP_TEST_DIR/fmt.txt")"
+if [ "$FIRST_LINE" != "172.66.194.165#ORD(芝加哥):39ms_109.79MB/s" ]; then
+	echo "FAIL Test 5: unexpected ip_comment format: $FIRST_LINE"
 	exit 1
 fi
 if [ "$(wc -l < "$TMP_TEST_DIR/fmt.txt" | tr -d ' ')" != "2" ]; then
@@ -246,7 +251,7 @@ if [ "$(jsonfilter -i "$TMP_TEST_DIR/fmt.json" -e '@.count')" != "2" ]; then
 	cat "$TMP_TEST_DIR/fmt.json"
 	exit 1
 fi
-echo "PASS Test 5: valid CSV formatting and top_n truncation"
+echo "PASS Test 5: ip_comment format (172.66.194.165#ORD(芝加哥):39ms_109.79MB/s) & top_n"
 
 # Test 6: GitHub proxy preset/custom selection & direct proxy env scrubbing
 cat > "$MOCK_UCI_FILE" <<EOF
