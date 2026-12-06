@@ -5,6 +5,7 @@ export CFIP_LOG_FILE="${CFIP_LOG_FILE:-/var/log/cfip.log}"
 export CFIP_STATE_FILE="${CFIP_RUN_DIR}/state.json"
 export CFIP_RESULTS_FILE="${CFIP_RUN_DIR}/results.json"
 export CFIP_LOCK_DIR="${CFIP_LOCK_DIR:-/var/lock/cfip.lock}"
+export CFIP_BYPASS_HOOKS_FILE="${CFIP_RUN_DIR}/bypass_chains.txt"
 export CFIP_MAX_LOG_LINES="${CFIP_MAX_LOG_LINES:-300}"
 export CFIP_DIRECT_ACTIVE="none"
 
@@ -112,6 +113,21 @@ cfip_detect_wan_dev() {
 	printf ''
 }
 
+cfip_cleanup_proxy_chain_hooks() {
+	[ -s "$CFIP_BYPASS_HOOKS_FILE" ] || return 0
+	command -v nft >/dev/null 2>&1 || return 0
+	local fam tbl chn
+	while read -r fam tbl chn; do
+		[ -z "$fam" ] && continue
+		nft -a list chain "$fam" "$tbl" "$chn" 2>/dev/null | \
+			awk '/cfip_direct_bypass/ { for(i=1;i<=NF;i++) if($i=="handle") print $(i+1) }' | \
+			while read -r h; do
+				[ -n "$h" ] && nft delete rule "$fam" "$tbl" "$chn" handle "$h" 2>/dev/null || true
+			done
+	done < "$CFIP_BYPASS_HOOKS_FILE"
+	rm -f "$CFIP_BYPASS_HOOKS_FILE"
+}
+
 cfip_direct_enter() {
 	local nft_bypass="$1"
 	CFIP_DIRECT_ACTIVE="env"
@@ -119,7 +135,12 @@ cfip_direct_enter() {
 
 	[ "$nft_bypass" = "1" ] || return 0
 	command -v nft >/dev/null 2>&1 || return 0
-	[ -w /sys/fs/cgroup/cgroup.procs ] || return 0
+	if [ ! -w /sys/fs/cgroup/cgroup.procs ]; then
+		cfip_log WARN "/sys/fs/cgroup/cgroup.procs not writable; cgroupv2 bypass inactive"
+		return 0
+	fi
+
+	cfip_cleanup_proxy_chain_hooks
 
 	local cg_dir="/sys/fs/cgroup/cfip_direct"
 	mkdir -p "$cg_dir" 2>/dev/null || return 0
@@ -133,10 +154,6 @@ cfip_direct_enter() {
 
 		if nft -f - <<EOF 2>/dev/null
 table inet cfip_direct {
-	chain out_nat {
-		type nat hook output priority dstnat - 1; policy accept;
-		socket cgroupv2 level ${cg_level} "cfip_direct" accept
-	}
 	chain out_route {
 		type route hook output priority mangle + 10; policy accept;
 		socket cgroupv2 level ${cg_level} "cfip_direct" meta mark set 0x6366 accept
@@ -144,6 +161,23 @@ table inet cfip_direct {
 }
 EOF
 		then
+			nft list chains 2>/dev/null | awk '
+			/^table / { fam=$2; tbl=$3; next }
+			/^[[:space:]]*chain / { chn=$2; next }
+			/hook output/ {
+				if (tbl != "fw4" && tbl != "cfip_direct") {
+					print fam " " tbl " " chn
+				}
+			}' > "$CFIP_BYPASS_HOOKS_FILE"
+
+			local hooked=0 fam tbl chn
+			while read -r fam tbl chn; do
+				[ -z "$fam" ] && continue
+				if nft insert rule "$fam" "$tbl" "$chn" socket cgroupv2 level "${cg_level}" '"cfip_direct"' return comment '"cfip_direct_bypass"' 2>/dev/null; then
+					hooked=$((hooked + 1))
+				fi
+			done < "$CFIP_BYPASS_HOOKS_FILE"
+
 			if command -v ip >/dev/null 2>&1; then
 				ip -4 rule del fwmark 0x6366 lookup main 2>/dev/null || true
 				ip -4 rule add pref 50 fwmark 0x6366 lookup main 2>/dev/null || true
@@ -151,16 +185,17 @@ EOF
 				ip -6 rule add pref 50 fwmark 0x6366 lookup main 2>/dev/null || true
 			fi
 			CFIP_DIRECT_ACTIVE="cgroupv2_nft"
-			cfip_log INFO "Direct bypass active: cgroupv2 (level=${cg_level}) + nftables + ip rule"
+			cfip_log INFO "Direct bypass active: cgroupv2 (level=${cg_level}), hooked ${hooked} proxy output chains + ip rule"
 		else
 			printf '%s\n' "$$" > /sys/fs/cgroup/cgroup.procs 2>/dev/null || true
 			rmdir "$cg_dir" 2>/dev/null || true
-			cfip_log WARN "nftables socket cgroupv2 unavailable; using env and interface direct mode"
+			cfip_log WARN "nftables socket cgroupv2 unsupported (install kmod-nft-socket if proxy intercepts cfst)"
 		fi
 	fi
 }
 
 cfip_direct_leave() {
+	cfip_cleanup_proxy_chain_hooks
 	if [ -w /sys/fs/cgroup/cgroup.procs ]; then
 		printf '%s\n' "$$" > /sys/fs/cgroup/cgroup.procs 2>/dev/null || true
 	fi
