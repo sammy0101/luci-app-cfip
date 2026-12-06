@@ -46,11 +46,11 @@ jobs:
 
       - name: Syntax check and lint shell scripts
         run: |
-          for f in root/etc/init.d/cfip root/etc/uci-defaults/99_cfip root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh; do
+          for f in install.sh root/etc/init.d/cfip root/etc/uci-defaults/99_cfip root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh; do
             echo "Checking $f"
             dash -n "$f"
           done
-          shellcheck -s dash root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh
+          shellcheck -s dash install.sh root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh
 
       - name: Run unit and circuit-breaker tests
         run: |
@@ -101,7 +101,7 @@ jobs:
           ./scripts/feeds update base packages luci
           ./scripts/feeds install -a
           mkdir -p "package/${PKG_NAME}"
-          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' ../src-repo/ "package/${PKG_NAME}/"
+          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' --exclude='install.sh' ../src-repo/ "package/${PKG_NAME}/"
           RAW_TAG="${INPUT_RELEASE_TAG}"
           if [ -z "$RAW_TAG" ] && [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
             RAW_TAG="${GITHUB_REF#refs/tags/}"
