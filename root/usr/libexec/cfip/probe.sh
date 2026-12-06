@@ -1,5 +1,9 @@
 #!/bin/sh
 
+cfip_sanitize_cfcolo() {
+	printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -cd 'A-Z,' | sed 's/,,*/,/g; s/^,//; s/,$//'
+}
+
 cfip_sample_candidates_from_sources() {
 	local source_file="$1"
 	local sample_file="$2"
@@ -76,7 +80,14 @@ cfip_probe_cfst() {
 	local min_speed="$7"
 	local speed_url="$8"
 	local top_n="$9"
+	local httping="${10:-0}"
+	local cfcolo="${11:-}"
 	local test_dn
+
+	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
+	if [ -n "$cfcolo" ]; then
+		httping="1"
+	fi
 
 	test_dn=$((top_n + 5))
 	if [ "$test_dn" -lt 15 ]; then
@@ -90,8 +101,14 @@ cfip_probe_cfst() {
 	if awk -v s="$min_speed" 'BEGIN{exit (s+0 > 0) ? 0 : 1}'; then
 		set -- "$@" -sl "$min_speed"
 	fi
+	if [ "$httping" = "1" ]; then
+		set -- "$@" -httping
+		if [ -n "$cfcolo" ]; then
+			set -- "$@" -cfcolo "$cfcolo"
+		fi
+	fi
 
-	cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn (direct=$CFIP_DIRECT_ACTIVE)"
+	cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping cfcolo=${cfcolo:-all} (direct=$CFIP_DIRECT_ACTIVE)"
 	"$cfst_bin" "$@" >/dev/null 2>&1 || return 1
 	[ -s "$raw_csv" ]
 }
@@ -106,9 +123,13 @@ cfip_probe_curl() {
 	local top_n="$7"
 	local direct_connect="${8:-1}"
 	local wan_dev="${9:-}"
+	local cfcolo="${10:-}"
 	local sample_file="${raw_csv}.samples.$$"
 	local tmp_unsorted="${raw_csv}.unsorted.$$"
+	local hdr_tmp="${raw_csv}.hdr.$$"
 	local host curl_cmd real_curl
+
+	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
 
 	host="$(printf '%s' "$speed_url" | awk -F/ '{print $3}' | awk -F: '{print $1}')"
 	if [ -z "$host" ]; then
@@ -124,7 +145,7 @@ cfip_probe_curl() {
 	cfip_sample_candidates_from_sources "$source_file" "$sample_file" 48
 	: > "$tmp_unsorted"
 
-	cfip_log INFO "Running built-in curl probe against $(wc -l < "$sample_file") candidates (host=$host, direct=$direct_connect, wan=${wan_dev:-auto})"
+	cfip_log INFO "Running built-in curl probe against $(wc -l < "$sample_file") candidates (host=$host, cfcolo=${cfcolo:-all}, direct=$direct_connect, wan=${wan_dev:-auto})"
 
 	while IFS= read -r ip; do
 		[ -z "$ip" ] && continue
@@ -133,7 +154,8 @@ cfip_probe_curl() {
 			*:*) resolve_ip="[$ip]" ;;
 		esac
 
-		set -- -sS -o /dev/null --connect-timeout 2 --max-time 5 \
+		: > "$hdr_tmp"
+		set -- -sS -D "$hdr_tmp" -o /dev/null --connect-timeout 2 --max-time 5 \
 			--resolve "${host}:443:${resolve_ip}" \
 			-w '%{http_code} %{time_starttransfer} %{speed_download}'
 		if [ "$direct_connect" = "1" ]; then
@@ -146,10 +168,22 @@ cfip_probe_curl() {
 		local metrics ttfb_s speed_bps lat_ms speed_mbs
 		metrics="$("$curl_cmd" "$@" "$speed_url" 2>/dev/null || echo '000 9.999 0')"
 
-		local code
+		local code ray_colo parsed_colo
 		code="$(printf '%s' "$metrics" | awk '{print $1}')"
 		ttfb_s="$(printf '%s' "$metrics" | awk '{print $2}')"
 		speed_bps="$(printf '%s' "$metrics" | awk '{print $3}')"
+		ray_colo="CURL"
+		if [ -s "$hdr_tmp" ]; then
+			parsed_colo="$(awk -F'-' 'tolower($0) ~ /^cf-ray:/ { gsub(/\r/, "", $NF); gsub(/[[:space:]]+/, "", $NF); print toupper($NF); exit }' "$hdr_tmp")"
+			[ -n "$parsed_colo" ] && ray_colo="$parsed_colo"
+		fi
+
+		if [ -n "$cfcolo" ]; then
+			case ",${cfcolo}," in
+				*,"${ray_colo}",*) ;;
+				*) continue ;;
+			esac
+		fi
 
 		case "$code" in
 			2*|3*|4*)
@@ -157,7 +191,7 @@ cfip_probe_curl() {
 				speed_mbs="$(awk -v b="$speed_bps" 'BEGIN{printf "%.2f", b / 1048576}')"
 				if awk -v l="$lat_ms" -v tll="$min_latency" -v ml="$max_latency" -v sp="$speed_mbs" -v ms="$min_speed" \
 					'BEGIN{exit ((l + 0 >= tll + 0) && (l + 0 <= ml + 0) && (sp + 0 >= ms + 0)) ? 0 : 1}'; then
-					printf '%s,1,1,0.00%%,%s,%s,CURL\n' "$ip" "$lat_ms" "$speed_mbs" >> "$tmp_unsorted"
+					printf '%s,1,1,0.00%%,%s,%s,%s\n' "$ip" "$lat_ms" "$speed_mbs" "$ray_colo" >> "$tmp_unsorted"
 				fi
 				;;
 		esac
@@ -168,7 +202,7 @@ cfip_probe_curl() {
 		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$((top_n + 5))" >> "$raw_csv"
 	fi
 
-	rm -f "$sample_file" "$tmp_unsorted" "${CFIP_RUN_DIR}/cfip_curl"
+	rm -f "$sample_file" "$tmp_unsorted" "$hdr_tmp" "${CFIP_RUN_DIR}/cfip_curl"
 	[ -s "$raw_csv" ]
 }
 
@@ -299,7 +333,7 @@ cfip_run_probe() {
 	local out_json="$3"
 
 	local probe_mode cfst_bin threads min_latency max_latency min_speed filter_zero speed_url top_n out_format
-	local direct_connect direct_nft wan_dev
+	local direct_connect direct_nft wan_dev httping cfcolo
 	probe_mode="$(cfip_uci_get probe_mode 'auto')"
 	cfst_bin="$(cfip_uci_get cfst_bin '/usr/bin/cfst')"
 	threads="$(cfip_uci_get threads '200')"
@@ -312,6 +346,8 @@ cfip_run_probe() {
 	out_format="$(cfip_uci_get output_format 'ip_only')"
 	direct_connect="$(cfip_uci_get direct_connect '1')"
 	direct_nft="$(cfip_uci_get direct_nft_bypass '1')"
+	httping="$(cfip_uci_get httping '0')"
+	cfcolo="$(cfip_uci_get cfcolo '')"
 	wan_dev=""
 
 	if [ "$direct_connect" = "1" ]; then
@@ -326,21 +362,21 @@ cfip_run_probe() {
 	case "$probe_mode" in
 		cfst)
 			if [ -x "$cfst_bin" ]; then
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
+				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" && ok=0
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
 				ok=1
 			fi
 			;;
 		curl)
-			cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" && ok=0
+			cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" && ok=0
 			;;
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
+				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" && ok=0
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
-				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" && ok=0
+				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" && ok=0
 			fi
 			;;
 	esac
