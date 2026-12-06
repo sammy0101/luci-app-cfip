@@ -182,70 +182,6 @@ function showColoModal(inputEl) {
 	]);
 }
 
-function showLogModal() {
-	return callGetLog().then(function(lg) {
-		var lastText = (lg && lg.log) || '';
-		var preEl = E('pre', {
-			'style': 'width:100%; box-sizing:border-box; height:58vh; min-height:280px; overflow:auto; padding:10px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:12px; margin:0; white-space:pre-wrap; word-break:break-all;'
-		}, lastText || _('（目前尚無日誌紀錄）'));
-
-		var timerId = null;
-
-		function closeModal() {
-			if (timerId !== null) {
-				window.clearInterval(timerId);
-				timerId = null;
-			}
-			ui.hideModal();
-		}
-
-		var clearBtn = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-reset',
-			'click': function() {
-				return callClearLog().then(function() {
-					lastText = '';
-					preEl.textContent = _('（日誌已清空）');
-				});
-			}
-		}, _('清空日誌'));
-
-		var closeBtn = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button',
-			'click': closeModal
-		}, _('關閉'));
-
-		ui.showModal(_('運行日誌（超過 5MB 自動清除 / 機密 Token 已遮罩）'), [
-			preEl,
-			E('div', { 'style': 'margin-top:12px; display:flex; justify-content:flex-end; gap:8px;' }, [
-				clearBtn,
-				closeBtn
-			])
-		]);
-
-		window.requestAnimationFrame(function() {
-			preEl.scrollTop = preEl.scrollHeight;
-		});
-
-		timerId = window.setInterval(function() {
-			if (!document.body.contains(preEl)) {
-				window.clearInterval(timerId);
-				timerId = null;
-				return;
-			}
-			callGetLog().then(function(res) {
-				var nextText = (res && res.log) || '';
-				if (nextText !== lastText) {
-					lastText = nextText;
-					preEl.textContent = nextText || _('（目前尚無日誌紀錄）');
-					preEl.scrollTop = preEl.scrollHeight;
-				}
-			});
-		}, 2000);
-	});
-}
-
 function formatPhase(phase) {
 	var map = {
 		idle: _('空閒待命'),
@@ -304,13 +240,15 @@ return view.extend({
 		return Promise.all([
 			uci.load('cfip'),
 			callGetStatus(),
-			callGetResults()
+			callGetResults(),
+			callGetLog()
 		]);
 	},
 
 	render: function(data) {
 		var statusData = data[1] || {};
 		var resultsData = data[2] || {};
+		var logData = data[3] || {};
 
 		var statusStateEl = E('strong', {}, formatPhase(statusData.phase));
 		var engineEl = E('span', {}, statusData.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）'));
@@ -352,12 +290,20 @@ return view.extend({
 			})
 		}, _('下載 / 更新 CloudflareST'));
 
-		var logBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-neutral',
+		var lastLogText = (logData && logData.log) || '';
+		var logBoxEl = E('pre', {
+			'style': 'max-height:320px; overflow:auto; padding:12px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:14px; line-height:1.5; margin:0; white-space:pre-wrap; overflow-wrap:anywhere;'
+		}, lastLogText || _('（目前尚無日誌紀錄）'));
+
+		var clearLogBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-reset',
 			'click': ui.createHandlerFn(this, function() {
-				return showLogModal();
+				return callClearLog().then(function() {
+					lastLogText = '';
+					logBoxEl.textContent = _('（日誌已清空）');
+				});
 			})
-		}, _('運行日誌'));
+		}, _('清空日誌'));
 
 		var statusSection = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('即時運行狀態')),
@@ -384,7 +330,7 @@ return view.extend({
 				])
 			]),
 			E('div', { 'style': 'margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;' }, [
-				runBtn, syncBtn, dlBtn, logBtn
+				runBtn, syncBtn, dlBtn
 			])
 		]);
 
@@ -586,13 +532,24 @@ return view.extend({
 			])
 		]);
 
+		var logSection = E('div', { 'class': 'cbi-section' }, [
+			E('div', { 'style': 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;' }, [
+				E('h3', { 'style': 'margin:0;' }, _('運行日誌（超過 5MB 自動清除 / 機密 Token 已遮罩）')),
+				clearLogBtn
+			]),
+			logBoxEl
+		]);
+
 		poll.add(function() {
 			return Promise.all([
 				callGetStatus(),
-				callGetResults()
+				callGetResults(),
+				callGetLog()
 			]).then(function(res) {
 				var st = res[0] || {};
 				var r = res[1] || {};
+				var lg = res[2] || {};
+				var nextLog = (lg && lg.log) || '';
 				statusStateEl.textContent = formatPhase(st.phase);
 				engineEl.textContent = st.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）');
 				directEl.textContent = formatDirectText(st);
@@ -603,15 +560,25 @@ return view.extend({
 				runBtn.disabled = !!st.running;
 				syncBtn.disabled = !!st.running;
 				renderResultsRows(tbody, r);
+				if (nextLog !== lastLogText) {
+					lastLogText = nextLog;
+					logBoxEl.textContent = nextLog || _('（目前尚無日誌紀錄）');
+					logBoxEl.scrollTop = logBoxEl.scrollHeight;
+				}
 			});
 		}, 3);
 
 		return m.render().then(function(formEl) {
-			return E('div', { 'class': 'cbi-map' }, [
+			var container = E('div', { 'class': 'cbi-map' }, [
 				statusSection,
 				formEl,
-				resultsSection
+				resultsSection,
+				logSection
 			]);
+			window.requestAnimationFrame(function() {
+				logBoxEl.scrollTop = logBoxEl.scrollHeight;
+			});
+			return container;
 		});
 	}
 });
