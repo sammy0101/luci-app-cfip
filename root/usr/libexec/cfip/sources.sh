@@ -1,5 +1,8 @@
 #!/bin/sh
 
+CFIP_OFFICIAL_V4_URL="https://www.cloudflare.com/ips-v4"
+CFIP_OFFICIAL_V6_URL="https://www.cloudflare.com/ips-v6"
+
 CFIP_BUILTIN_V4="173.245.48.0/20
 103.21.244.0/22
 103.22.200.0/22
@@ -42,6 +45,32 @@ cfip_normalize_ip_lines() {
 	}'
 }
 
+cfip_fetch_official_list() {
+	local url="$1"
+	local fallback_text="$2"
+	local target_file="$3"
+	local label="$4"
+	local tmp_dl="${target_file}.off.$$"
+	local tmp_norm="${target_file}.norm.$$"
+
+	if curl -fsSL --connect-timeout 5 --max-time 12 "$url" -o "$tmp_dl" 2>/dev/null; then
+		cfip_normalize_ip_lines < "$tmp_dl" > "$tmp_norm"
+		local n
+		n="$(wc -l < "$tmp_norm" 2>/dev/null || echo 0)"
+		if [ "$n" -ge 3 ]; then
+			cat "$tmp_norm" >> "$target_file"
+			cfip_log INFO "Synced official $label list from $url ($n CIDRs)"
+			rm -f "$tmp_dl" "$tmp_norm"
+			return 0
+		fi
+	fi
+
+	rm -f "$tmp_dl" "$tmp_norm"
+	printf '%s\n' "$fallback_text" >> "$target_file"
+	cfip_log WARN "Failed to fetch live $label list ($url); using built-in fallback"
+	return 0
+}
+
 cfip_collect_sources() {
 	local out_file="$1"
 	local raw_file="${out_file}.raw.$$"
@@ -55,11 +84,11 @@ cfip_collect_sources() {
 	source_urls="$(cfip_uci_get_list source_urls)"
 
 	if [ "$include_v4" = "1" ]; then
-		printf '%s\n' "$CFIP_BUILTIN_V4" >> "$raw_file"
+		cfip_fetch_official_list "$CFIP_OFFICIAL_V4_URL" "$CFIP_BUILTIN_V4" "$raw_file" "Cloudflare IPv4"
 	fi
 
 	if [ "$include_v6" = "1" ]; then
-		printf '%s\n' "$CFIP_BUILTIN_V6" >> "$raw_file"
+		cfip_fetch_official_list "$CFIP_OFFICIAL_V6_URL" "$CFIP_BUILTIN_V6" "$raw_file" "Cloudflare IPv6"
 	fi
 
 	if [ -n "$custom_ips" ]; then
