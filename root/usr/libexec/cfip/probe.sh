@@ -108,11 +108,17 @@ cfip_probe_curl() {
 	local wan_dev="${9:-}"
 	local sample_file="${raw_csv}.samples.$$"
 	local tmp_unsorted="${raw_csv}.unsorted.$$"
-	local host
+	local host curl_cmd real_curl
 
 	host="$(printf '%s' "$speed_url" | awk -F/ '{print $3}' | awk -F: '{print $1}')"
 	if [ -z "$host" ]; then
 		host="speed.cloudflare.com"
+	fi
+
+	curl_cmd="curl"
+	real_curl="$(command -v curl 2>/dev/null || true)"
+	if [ "$direct_connect" = "1" ] && [ -n "$real_curl" ] && ln -sf "$real_curl" "${CFIP_RUN_DIR}/cfip_curl" 2>/dev/null; then
+		curl_cmd="${CFIP_RUN_DIR}/cfip_curl"
 	fi
 
 	cfip_sample_candidates_from_sources "$source_file" "$sample_file" 48
@@ -138,7 +144,7 @@ cfip_probe_curl() {
 		fi
 
 		local metrics ttfb_s speed_bps lat_ms speed_mbs
-		metrics="$(curl "$@" "$speed_url" 2>/dev/null || echo '000 9.999 0')"
+		metrics="$("$curl_cmd" "$@" "$speed_url" 2>/dev/null || echo '000 9.999 0')"
 
 		local code
 		code="$(printf '%s' "$metrics" | awk '{print $1}')"
@@ -162,7 +168,7 @@ cfip_probe_curl() {
 		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$((top_n + 5))" >> "$raw_csv"
 	fi
 
-	rm -f "$sample_file" "$tmp_unsorted"
+	rm -f "$sample_file" "$tmp_unsorted" "${CFIP_RUN_DIR}/cfip_curl"
 	[ -s "$raw_csv" ]
 }
 
@@ -215,7 +221,7 @@ cfip_format_results() {
 	fi
 
 	if awk -F'|' '($4 + 0) < 1.0 { found=1 } END { exit (found ? 0 : 1) }' "$clean_rows"; then
-		cfip_log WARN "Detected sub-1ms latency; traffic may still be hitting local proxy loopback"
+		cfip_log WARN "Detected sub-1ms latency; traffic may still be hitting local proxy (e.g. honk/dae requires pname rule)"
 	fi
 
 	case "$out_format" in
