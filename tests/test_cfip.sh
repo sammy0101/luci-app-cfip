@@ -1,0 +1,170 @@
+#!/bin/sh
+set -eu
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP_TEST_DIR="/tmp/cfip_test.$$"
+mkdir -p "$TMP_TEST_DIR/bin" "$TMP_TEST_DIR/run" "$TMP_TEST_DIR/etc"
+
+cleanup() {
+	rm -rf "$TMP_TEST_DIR"
+}
+trap cleanup EXIT INT TERM
+
+# Create lightweight OpenWrt UCI/jshn/jsonfilter mocks for host CI testing
+cat > "$TMP_TEST_DIR/bin/uci" <<'EOF'
+#!/bin/sh
+# Minimal mock reading simple key=value file at $MOCK_UCI_FILE
+[ "$1" = "-q" ] && shift
+cmd="$1"; shift || true
+key="$1"; shift || true
+key="${key#cfip.main.}"
+if [ "$cmd" = "get" ] && [ -f "$MOCK_UCI_FILE" ]; then
+	awk -F'=' -v k="$key" '$1 == k { print substr($0, length(k) + 2) }' "$MOCK_UCI_FILE"
+fi
+EOF
+chmod +x "$TMP_TEST_DIR/bin/uci"
+
+cat > "$TMP_TEST_DIR/bin/jsonfilter" <<'EOF'
+#!/bin/sh
+# Minimal jsonfilter mock using node for host test runner
+file=""
+expr=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-i) file="$2"; shift 2 ;;
+		-e) expr="$2"; shift 2 ;;
+		*) shift ;;
+	esac
+done
+node -e '
+const fs = require("fs");
+const raw = process.argv[1] ? fs.readFileSync(process.argv[1], "utf8") : fs.readFileSync(0, "utf8");
+const obj = JSON.parse(raw);
+const path = process.argv[2].replace(/^@\./, "").split(".");
+let cur = obj;
+for (const p of path) { if (cur && p in cur) cur = cur[p]; else process.exit(1); }
+if (typeof cur === "object") console.log(JSON.stringify(cur));
+else console.log(String(cur));
+' "$file" "$expr"
+EOF
+chmod +x "$TMP_TEST_DIR/bin/jsonfilter"
+
+mkdir -p "$TMP_TEST_DIR/libubox"
+cat > "$TMP_TEST_DIR/libubox/jshn.sh" <<'EOF'
+_JSHN_FILE=""
+json_init() { _JSHN_FILE="/tmp/jshn_mock.$$.js"; echo "const root = {}; const stack = [root];" > "$_JSHN_FILE"; }
+json_add_string() { node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+JSON.stringify(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"; }
+json_add_int() { node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+Number(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"; }
+json_add_boolean() { echo "stack[stack.length-1][$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$1")]=$( [ "$2" = "1" ] && echo true || echo false );" >> "$_JSHN_FILE"; }
+json_add_array() { echo "const a=[]; stack[stack.length-1][$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$1")]=a; stack.push(a);" >> "$_JSHN_FILE"; }
+json_close_array() { echo "stack.pop();" >> "$_JSHN_FILE"; }
+json_add_object() { echo "const o={}; if(Array.isArray(stack[stack.length-1])) stack[stack.length-1].push(o); else stack[stack.length-1][$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$1")]=o; stack.push(o);" >> "$_JSHN_FILE"; }
+json_close_object() { echo "stack.pop();" >> "$_JSHN_FILE"; }
+json_dump() { node -e "const fs=require('fs'); eval(fs.readFileSync(process.argv[1],'utf8')); console.log(JSON.stringify(root));" "$_JSHN_FILE"; rm -f "$_JSHN_FILE"; }
+EOF
+
+export PATH="$TMP_TEST_DIR/bin:$PATH"
+export CFIP_RUN_DIR="$TMP_TEST_DIR/run"
+export CFIP_LOG_FILE="$TMP_TEST_DIR/cfip.log"
+export CFIP_LOCK_DIR="$TMP_TEST_DIR/cfip.lock"
+export MOCK_UCI_FILE="$TMP_TEST_DIR/uci.kv"
+
+# Patch jshn path dynamically in sourced test script copies
+sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/common.sh" > "$TMP_TEST_DIR/common.sh"
+sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/probe.sh" > "$TMP_TEST_DIR/probe.sh"
+sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/gh_sync.sh" > "$TMP_TEST_DIR/gh_sync.sh"
+cp "$REPO_ROOT/root/usr/libexec/cfip/sources.sh" "$TMP_TEST_DIR/sources.sh"
+
+. "$TMP_TEST_DIR/common.sh"
+. "$TMP_TEST_DIR/sources.sh"
+. "$TMP_TEST_DIR/probe.sh"
+. "$TMP_TEST_DIR/gh_sync.sh"
+
+# Test 1: Source normalization & deduplication
+printf "include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\n1.1.1.1\n1.1.1.1\n104.16.0.0/13 # cf\nbad_entry\n" > "$MOCK_UCI_FILE"
+SRC_OUT="$TMP_TEST_DIR/src.txt"
+cfip_collect_sources "$SRC_OUT"
+LINE_COUNT="$(wc -l < "$SRC_OUT" | tr -d ' ')"
+if [ "$LINE_COUNT" != "2" ]; then
+	echo "FAIL Test 1: expected 2 unique sources, got $LINE_COUNT"
+	cat "$SRC_OUT"
+	exit 1
+fi
+echo "PASS Test 1: source normalization & deduplication"
+
+# Test 2: Token redaction in logs
+export CFIP_SECRET_TOKEN="super_secret_token_999"
+cfip_log INFO "Uploading with token super_secret_token_999 and github_pat_ABC123XYZ"
+if grep -q "super_secret_token_999" "$CFIP_LOG_FILE" || grep -q "github_pat_ABC123XYZ" "$CFIP_LOG_FILE"; then
+	echo "FAIL Test 2: secret leaked in log!"
+	cat "$CFIP_LOG_FILE"
+	exit 1
+fi
+echo "PASS Test 2: token redaction"
+
+# Test 3: Circuit breaker (empty CSV must return non-zero and preserve existing output)
+EXISTING_OUT="$TMP_TEST_DIR/best_ips.txt"
+echo "1.1.1.1" > "$EXISTING_OUT"
+EMPTY_CSV="$TMP_TEST_DIR/empty.csv"
+echo "IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區" > "$EMPTY_CSV"
+if cfip_format_results "$EMPTY_CSV" 10 "ip_only" "$TMP_TEST_DIR/new.txt" "$TMP_TEST_DIR/new.json"; then
+	echo "FAIL Test 3: empty CSV should trigger circuit breaker failure"
+	exit 1
+fi
+if [ "$(cat "$EXISTING_OUT")" != "1.1.1.1" ]; then
+	echo "FAIL Test 3: existing output was modified"
+	exit 1
+fi
+echo "PASS Test 3: circuit breaker protects existing output"
+
+# Test 4: GitHub Sync skips unchanged content and uploads changed content
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+out=""
+method="GET"
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+		-X) method="$arg" ;;
+	esac
+	prev="$arg"
+done
+if [ "$method" = "GET" ]; then
+	b64="$(printf '1.1.1.1\n' | base64 | tr -d '\r\n')"
+	printf '{"sha":"abc1234","content":"%s"}\n' "$b64" > "$out"
+	printf '200'
+else
+	printf '{"commit":{"sha":"deadbeef12345"}}\n' > "$out"
+	printf '201'
+fi
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+
+cat > "$MOCK_UCI_FILE" <<EOF
+github_enabled=1
+github_repo=owner/repo
+github_branch=main
+github_path=best_ips.txt
+github_token=github_pat_TEST123456
+skip_unchanged=1
+EOF
+
+set +e
+cfip_sync_github "$EXISTING_OUT"
+RC=$?
+set -e
+if [ "$RC" != "2" ]; then
+	echo "FAIL Test 4a: expected skip_unchanged return code 2, got $RC"
+	exit 1
+fi
+
+echo "1.0.0.1" > "$EXISTING_OUT"
+set +e
+cfip_sync_github "$EXISTING_OUT"
+RC=$?
+set -e
+if [ "$RC" != "0" ]; then
+	echo "FAIL Test 4b: expected upload return code 0, got $RC"
+	exit 1
+fi
+echo "PASS Test 4: GitHub sync sha check, skip unchanged, and PUT upload"
