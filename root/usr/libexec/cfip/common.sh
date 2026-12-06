@@ -6,7 +6,7 @@ export CFIP_STATE_FILE="${CFIP_RUN_DIR}/state.json"
 export CFIP_RESULTS_FILE="${CFIP_RUN_DIR}/results.json"
 export CFIP_LOCK_DIR="${CFIP_LOCK_DIR:-/var/lock/cfip.lock}"
 export CFIP_BYPASS_HOOKS_FILE="${CFIP_RUN_DIR}/bypass_chains.txt"
-export CFIP_MAX_LOG_LINES="${CFIP_MAX_LOG_LINES:-300}"
+export CFIP_MAX_LOG_BYTES="${CFIP_MAX_LOG_BYTES:-5242880}"
 export CFIP_DIRECT_ACTIVE="none"
 
 cfip_init_dirs() {
@@ -34,20 +34,20 @@ cfip_log() {
 	local level="$1"
 	shift
 	local msg="$*"
-	local ts safe_msg tmp_log
+	local ts safe_msg fsize
 	cfip_init_dirs
 	ts="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'unknown-time')"
-	safe_msg="$(cfip_redact_text "$msg")"
-	printf '[%s] [%s] %s\n' "$ts" "$level" "$safe_msg" >> "$CFIP_LOG_FILE"
 
 	if [ -f "$CFIP_LOG_FILE" ]; then
-		local count
-		count="$(wc -l < "$CFIP_LOG_FILE" 2>/dev/null || echo 0)"
-		if [ "$count" -gt "$CFIP_MAX_LOG_LINES" ]; then
-			tmp_log="${CFIP_LOG_FILE}.tmp.$$"
-			tail -n "$CFIP_MAX_LOG_LINES" "$CFIP_LOG_FILE" > "$tmp_log" 2>/dev/null && mv "$tmp_log" "$CFIP_LOG_FILE"
+		fsize="$(wc -c < "$CFIP_LOG_FILE" 2>/dev/null || echo 0)"
+		if [ "${fsize:-0}" -ge "$CFIP_MAX_LOG_BYTES" ]; then
+			: > "$CFIP_LOG_FILE"
+			printf '[%s] [INFO] Log exceeded %s bytes and was auto-cleared\n' "$ts" "$CFIP_MAX_LOG_BYTES" >> "$CFIP_LOG_FILE"
 		fi
 	fi
+
+	safe_msg="$(cfip_redact_text "$msg")"
+	printf '[%s] [%s] %s\n' "$ts" "$level" "$safe_msg" >> "$CFIP_LOG_FILE"
 }
 
 cfip_uci_get() {
