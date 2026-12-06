@@ -7,7 +7,7 @@
 
 cfip_download_cfst() {
 	local arch="$1"
-	local bin_path proxy dl_url tmp_tgz tmp_dir extracted
+	local bin_path proxy dl_url tmp_tgz tmp_dir extracted found_files
 
 	case "$arch" in
 		amd64|arm64|armv7|armv6|armv5|386|mips|mipsle|mips64|mips64le) ;;
@@ -55,19 +55,18 @@ cfip_download_cfst() {
 		return 0
 	fi
 
-	if [ -f "${tmp_dir}/cfst" ]; then
-		extracted="${tmp_dir}/cfst"
-	elif [ -f "${tmp_dir}/CloudflareST" ]; then
-		extracted="${tmp_dir}/CloudflareST"
-	else
-		extracted=""
+	extracted="$(find "$tmp_dir" -type f \( -name "cfst" -o -name "CloudflareST" \) | head -n 1)"
+	if [ -z "$extracted" ]; then
+		extracted="$(find "$tmp_dir" -type f -name "cfst_*" ! -name "*.sh" ! -name "*.txt" ! -name "*.md" ! -name "*.csv" ! -name "*.tar.gz" | head -n 1)"
 	fi
 
 	if [ -z "$extracted" ]; then
+		found_files="$(find "$tmp_dir" -type f | tr '\n' ' ')"
+		cfip_log ERROR "cfst binary not found in archive; files: ${found_files:-none}"
 		rm -rf "$tmp_tgz" "$tmp_dir"
 		json_init
 		json_add_boolean "ok" 0
-		json_add_string "message" "cfst binary not found in archive"
+		json_add_string "message" "cfst binary not found in archive (${found_files:-empty})"
 		json_dump
 		return 0
 	fi
