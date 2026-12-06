@@ -1,11 +1,11 @@
 #!/bin/sh
 
-CFIP_RUN_DIR="${CFIP_RUN_DIR:-/var/run/cfip}"
-CFIP_LOG_FILE="${CFIP_LOG_FILE:-/var/log/cfip.log}"
-CFIP_STATE_FILE="${CFIP_RUN_DIR}/state.json"
-CFIP_RESULTS_FILE="${CFIP_RUN_DIR}/results.json"
-CFIP_LOCK_DIR="${CFIP_LOCK_DIR:-/var/lock/cfip.lock}"
-CFIP_MAX_LOG_LINES="${CFIP_MAX_LOG_LINES:-300}"
+export CFIP_RUN_DIR="${CFIP_RUN_DIR:-/var/run/cfip}"
+export CFIP_LOG_FILE="${CFIP_LOG_FILE:-/var/log/cfip.log}"
+export CFIP_STATE_FILE="${CFIP_RUN_DIR}/state.json"
+export CFIP_RESULTS_FILE="${CFIP_RUN_DIR}/results.json"
+export CFIP_LOCK_DIR="${CFIP_LOCK_DIR:-/var/lock/cfip.lock}"
+export CFIP_MAX_LOG_LINES="${CFIP_MAX_LOG_LINES:-300}"
 
 cfip_init_dirs() {
 	mkdir -p "$CFIP_RUN_DIR" "$(dirname "$CFIP_LOG_FILE")" /var/lock
@@ -112,6 +112,7 @@ cfip_write_state() {
 	local tmp_file="${CFIP_STATE_FILE}.tmp.$$"
 
 	cfip_init_dirs
+	# shellcheck disable=SC1091
 	. /usr/share/libubox/jshn.sh
 	json_init
 	json_add_boolean "running" "$running"
