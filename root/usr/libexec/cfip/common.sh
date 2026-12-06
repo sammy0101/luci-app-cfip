@@ -1,0 +1,150 @@
+#!/bin/sh
+
+CFIP_RUN_DIR="${CFIP_RUN_DIR:-/var/run/cfip}"
+CFIP_LOG_FILE="${CFIP_LOG_FILE:-/var/log/cfip.log}"
+CFIP_STATE_FILE="${CFIP_RUN_DIR}/state.json"
+CFIP_RESULTS_FILE="${CFIP_RUN_DIR}/results.json"
+CFIP_LOCK_DIR="${CFIP_LOCK_DIR:-/var/lock/cfip.lock}"
+CFIP_MAX_LOG_LINES="${CFIP_MAX_LOG_LINES:-300}"
+
+cfip_init_dirs() {
+	mkdir -p "$CFIP_RUN_DIR" "$(dirname "$CFIP_LOG_FILE")" /var/lock
+}
+
+cfip_redact_text() {
+	local text="$1"
+	local secret="${CFIP_SECRET_TOKEN:-}"
+	printf '%s' "$text" | awk -v tok="$secret" '
+	{
+		line = $0
+		if (tok != "" && length(tok) > 3) {
+			while ((idx = index(line, tok)) > 0) {
+				line = substr(line, 1, idx - 1) "<REDACTED>" substr(line, idx + length(tok))
+			}
+		}
+		gsub(/(github_pat_|ghp_|gho_|ghu_|ghs_)[A-Za-z0-9_]+/, "<REDACTED>", line)
+		gsub(/Authorization:[[:space:]]*(Bearer|token)[[:space:]]+[^[:space:]]+/, "Authorization: Bearer <REDACTED>", line)
+		print line
+	}'
+}
+
+cfip_log() {
+	local level="$1"
+	shift
+	local msg="$*"
+	local ts safe_msg tmp_log
+	cfip_init_dirs
+	ts="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'unknown-time')"
+	safe_msg="$(cfip_redact_text "$msg")"
+	printf '[%s] [%s] %s\n' "$ts" "$level" "$safe_msg" >> "$CFIP_LOG_FILE"
+
+	if [ -f "$CFIP_LOG_FILE" ]; then
+		local count
+		count="$(wc -l < "$CFIP_LOG_FILE" 2>/dev/null || echo 0)"
+		if [ "$count" -gt "$CFIP_MAX_LOG_LINES" ]; then
+			tmp_log="${CFIP_LOG_FILE}.tmp.$$"
+			tail -n "$CFIP_MAX_LOG_LINES" "$CFIP_LOG_FILE" > "$tmp_log" 2>/dev/null && mv "$tmp_log" "$CFIP_LOG_FILE"
+		fi
+	fi
+}
+
+cfip_uci_get() {
+	local key="$1"
+	local def="${2:-}"
+	local val
+	val="$(uci -q get "cfip.main.${key}" 2>/dev/null || true)"
+	if [ -n "$val" ]; then
+		printf '%s' "$val"
+	else
+		printf '%s' "$def"
+	fi
+}
+
+cfip_uci_get_list() {
+	local key="$1"
+	uci -q get "cfip.main.${key}" 2>/dev/null || true
+}
+
+cfip_base64_encode() {
+	if command -v base64 >/dev/null 2>&1; then
+		if base64 -w 0 </dev/null >/dev/null 2>&1; then
+			base64 -w 0
+		else
+			base64 | tr -d '\n'
+		fi
+	elif command -v openssl >/dev/null 2>&1; then
+		openssl base64 -A
+	else
+		awk '
+		BEGIN {
+			b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+			for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i
+		}
+		{
+			data = data $0 "\n"
+		}
+		END {
+			n = length(data)
+			out = ""
+			for (i = 1; i <= n; i += 3) {
+				c1 = ord[substr(data, i, 1)]
+				c2 = (i + 1 <= n) ? ord[substr(data, i + 1, 1)] : 0
+				c3 = (i + 2 <= n) ? ord[substr(data, i + 2, 1)] : 0
+				v = c1 * 65536 + c2 * 256 + c3
+				out = out substr(b64, int(v / 262144) + 1, 1)
+				out = out substr(b64, (int(v / 4096) % 64) + 1, 1)
+				out = out ((i + 1 <= n) ? substr(b64, (int(v / 64) % 64) + 1, 1) : "=")
+				out = out ((i + 2 <= n) ? substr(b64, (v % 64) + 1, 1) : "=")
+			}
+			printf "%s", out
+		}'
+	fi
+}
+
+cfip_write_state() {
+	local running="$1"
+	local phase="$2"
+	local last_run="$3"
+	local last_count="$4"
+	local last_sync_status="$5"
+	local last_sync_time="$6"
+	local last_error="$7"
+	local tmp_file="${CFIP_STATE_FILE}.tmp.$$"
+
+	cfip_init_dirs
+	. /usr/share/libubox/jshn.sh
+	json_init
+	json_add_boolean "running" "$running"
+	json_add_string "phase" "$phase"
+	json_add_string "last_run" "$last_run"
+	json_add_int "last_count" "$last_count"
+	json_add_string "last_sync_status" "$last_sync_status"
+	json_add_string "last_sync_time" "$last_sync_time"
+	json_add_string "last_error" "$(cfip_redact_text "$last_error")"
+	json_dump > "$tmp_file"
+	mv "$tmp_file" "$CFIP_STATE_FILE"
+}
+
+cfip_acquire_lock() {
+	local pid_file="${CFIP_LOCK_DIR}/pid"
+	if mkdir "$CFIP_LOCK_DIR" 2>/dev/null; then
+		printf '%s\n' "$$" > "$pid_file"
+		return 0
+	fi
+	if [ -f "$pid_file" ]; then
+		local old_pid
+		old_pid="$(cat "$pid_file" 2>/dev/null || true)"
+		if [ -n "$old_pid" ] && ! kill -0 "$old_pid" 2>/dev/null; then
+			rm -rf "$CFIP_LOCK_DIR"
+			if mkdir "$CFIP_LOCK_DIR" 2>/dev/null; then
+				printf '%s\n' "$$" > "$pid_file"
+				return 0
+			fi
+		fi
+	fi
+	return 1
+}
+
+cfip_release_lock() {
+	rm -rf "$CFIP_LOCK_DIR"
+}
