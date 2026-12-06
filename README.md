@@ -16,15 +16,19 @@
 ## 安裝方式（OpenWrt 25.12.6）
 
 1. 從本倉庫 **Releases** 或 **Actions Artifacts** 下載 `luci-app-cfip-*.apk`。
-2. 上傳至路由器後執行：
+2. 上傳至路由器 `/tmp/` 後執行（安裝成功後會自動刪除 `/tmp/` 內的暫存 `.apk`）：
 
 ```sh
-apk update
-apk add --allow-untrusted /tmp/luci-app-cfip-*.apk
-/etc/init.d/rpcd reload
+apk update && apk add --allow-untrusted /tmp/luci-app-cfip-*.apk && rm -f /tmp/luci-app-cfip-*.apk && /etc/init.d/rpcd reload
 ```
 
 > 若路由器處於直連 GitHub 較慢的環境，建議先於插件介面設定反代前綴後再執行「下載/更新 CloudflareST」。
+
+## 解除安裝
+
+```sh
+apk del luci-app-cfip
+```
 
 ## GitHub Token 權限設定
 
