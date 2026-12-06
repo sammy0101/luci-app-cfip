@@ -6,6 +6,7 @@ export CFIP_STATE_FILE="${CFIP_RUN_DIR}/state.json"
 export CFIP_RESULTS_FILE="${CFIP_RUN_DIR}/results.json"
 export CFIP_LOCK_DIR="${CFIP_LOCK_DIR:-/var/lock/cfip.lock}"
 export CFIP_MAX_LOG_LINES="${CFIP_MAX_LOG_LINES:-300}"
+export CFIP_DIRECT_ACTIVE="none"
 
 cfip_init_dirs() {
 	mkdir -p "$CFIP_RUN_DIR" "$(dirname "$CFIP_LOG_FILE")" "$(dirname "$CFIP_LOCK_DIR")"
@@ -63,6 +64,115 @@ cfip_uci_get() {
 cfip_uci_get_list() {
 	local key="$1"
 	uci -q get "cfip.main.${key}" 2>/dev/null || true
+}
+
+cfip_get_github_proxy() {
+	local preset custom
+	preset="$(cfip_uci_get github_proxy_preset '')"
+	custom="$(cfip_uci_get github_api_proxy '')"
+	case "$preset" in
+		"")
+			if [ -n "$custom" ]; then
+				printf '%s' "$custom"
+			fi
+			;;
+		custom)
+			printf '%s' "$custom"
+			;;
+		*)
+			printf '%s' "$preset"
+			;;
+	esac
+}
+
+cfip_detect_wan_dev() {
+	local iface dev
+	iface="$(cfip_uci_get direct_iface '')"
+	if [ -n "$iface" ] && [ "$iface" != "auto" ]; then
+		printf '%s' "$iface"
+		return 0
+	fi
+	if command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+		dev="$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null || true)"
+		if [ -z "$dev" ]; then
+			dev="$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.device' 2>/dev/null || true)"
+		fi
+		if [ -n "$dev" ]; then
+			printf '%s' "$dev"
+			return 0
+		fi
+	fi
+	if command -v ip >/dev/null 2>&1; then
+		dev="$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev" && $(i+1) !~ /^(tun|utun|tap|mihomo|sing)/){print $(i+1); exit}}')"
+		if [ -n "$dev" ]; then
+			printf '%s' "$dev"
+			return 0
+		fi
+	fi
+	printf ''
+}
+
+cfip_direct_enter() {
+	local nft_bypass="$1"
+	CFIP_DIRECT_ACTIVE="env"
+	unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY ftp_proxy FTP_PROXY || true
+
+	[ "$nft_bypass" = "1" ] || return 0
+	command -v nft >/dev/null 2>&1 || return 0
+	[ -w /sys/fs/cgroup/cgroup.procs ] || return 0
+
+	local cg_dir="/sys/fs/cgroup/cfip_direct"
+	mkdir -p "$cg_dir" 2>/dev/null || return 0
+	if printf '%s\n' "$$" > "${cg_dir}/cgroup.procs" 2>/dev/null; then
+		local cg_rel cg_level
+		cg_rel="$(awk -F: '$1 == "0" {print $3; exit}' /proc/self/cgroup 2>/dev/null || true)"
+		cg_level="$(printf '%s' "$cg_rel" | awk -F'/' '{print NF - 1}')"
+		if [ -z "$cg_level" ] || [ "$cg_level" -lt 1 ]; then
+			cg_level=1
+		fi
+
+		if nft -f - <<EOF 2>/dev/null
+table inet cfip_direct {
+	chain out_nat {
+		type nat hook output priority dstnat - 1; policy accept;
+		socket cgroupv2 level ${cg_level} "cfip_direct" accept
+	}
+	chain out_route {
+		type route hook output priority mangle + 10; policy accept;
+		socket cgroupv2 level ${cg_level} "cfip_direct" meta mark set 0x6366 accept
+	}
+}
+EOF
+		then
+			if command -v ip >/dev/null 2>&1; then
+				ip -4 rule del fwmark 0x6366 lookup main 2>/dev/null || true
+				ip -4 rule add pref 50 fwmark 0x6366 lookup main 2>/dev/null || true
+				ip -6 rule del fwmark 0x6366 lookup main 2>/dev/null || true
+				ip -6 rule add pref 50 fwmark 0x6366 lookup main 2>/dev/null || true
+			fi
+			CFIP_DIRECT_ACTIVE="cgroupv2_nft"
+			cfip_log INFO "Direct bypass active: cgroupv2 (level=${cg_level}) + nftables + ip rule"
+		else
+			printf '%s\n' "$$" > /sys/fs/cgroup/cgroup.procs 2>/dev/null || true
+			rmdir "$cg_dir" 2>/dev/null || true
+			cfip_log WARN "nftables socket cgroupv2 unavailable; using env and interface direct mode"
+		fi
+	fi
+}
+
+cfip_direct_leave() {
+	if [ -w /sys/fs/cgroup/cgroup.procs ]; then
+		printf '%s\n' "$$" > /sys/fs/cgroup/cgroup.procs 2>/dev/null || true
+	fi
+	rmdir /sys/fs/cgroup/cfip_direct 2>/dev/null || true
+	if command -v nft >/dev/null 2>&1; then
+		nft delete table inet cfip_direct 2>/dev/null || true
+	fi
+	if command -v ip >/dev/null 2>&1; then
+		ip -4 rule del fwmark 0x6366 lookup main 2>/dev/null || true
+		ip -6 rule del fwmark 0x6366 lookup main 2>/dev/null || true
+	fi
+	CFIP_DIRECT_ACTIVE="none"
 }
 
 cfip_base64_encode() {
