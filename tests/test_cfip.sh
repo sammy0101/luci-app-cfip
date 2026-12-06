@@ -56,15 +56,36 @@ chmod +x "$TMP_TEST_DIR/bin/jsonfilter"
 mkdir -p "$TMP_TEST_DIR/libubox"
 cat > "$TMP_TEST_DIR/libubox/jshn.sh" <<'EOF'
 _JSHN_FILE=""
-json_init() { _JSHN_FILE="/tmp/jshn_mock.$$.js"; echo "const root = {}; const stack = [root];" > "$_JSHN_FILE"; }
-json_add_string() { node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+JSON.stringify(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"; }
-json_add_int() { node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+Number(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"; }
-json_add_boolean() { echo "stack[stack.length-1][$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$1")]=$( [ "$2" = "1" ] && echo true || echo false );" >> "$_JSHN_FILE"; }
-json_add_array() { echo "const a=[]; stack[stack.length-1][$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$1")]=a; stack.push(a);" >> "$_JSHN_FILE"; }
-json_close_array() { echo "stack.pop();" >> "$_JSHN_FILE"; }
-json_add_object() { echo "const o={}; if(Array.isArray(stack[stack.length-1])) stack[stack.length-1].push(o); else stack[stack.length-1][$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$1")]=o; stack.push(o);" >> "$_JSHN_FILE"; }
-json_close_object() { echo "stack.pop();" >> "$_JSHN_FILE"; }
-json_dump() { node -e "const fs=require('fs'); eval(fs.readFileSync(process.argv[1],'utf8')); console.log(JSON.stringify(root));" "$_JSHN_FILE"; rm -f "$_JSHN_FILE"; }
+json_init() {
+	_JSHN_FILE="/tmp/jshn_mock.$$.js"
+	echo "const root = {}; const stack = [root];" > "$_JSHN_FILE"
+}
+json_add_string() {
+	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+JSON.stringify(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"
+}
+json_add_int() {
+	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+Number(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"
+}
+json_add_boolean() {
+	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+(process.argv[2]==="1"?"true":"false")+";")' "$1" "$2" >> "$_JSHN_FILE"
+}
+json_add_array() {
+	node -e 'console.log("{ const a=[]; stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]=a; stack.push(a); }")' "$1" >> "$_JSHN_FILE"
+}
+json_close_array() {
+	echo "stack.pop();" >> "$_JSHN_FILE"
+}
+json_add_object() {
+	node -e 'console.log("{ const o={}; if(Array.isArray(stack[stack.length-1])) stack[stack.length-1].push(o); else stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]=o; stack.push(o); }")' "$1" >> "$_JSHN_FILE"
+}
+json_close_object() {
+	echo "stack.pop();" >> "$_JSHN_FILE"
+}
+json_dump() {
+	echo "console.log(JSON.stringify(root));" >> "$_JSHN_FILE"
+	node "$_JSHN_FILE"
+	rm -f "$_JSHN_FILE"
+}
 EOF
 
 export PATH="$TMP_TEST_DIR/bin:$PATH"
@@ -129,16 +150,18 @@ if [ "$(cat "$EXISTING_OUT")" != "1.1.1.1" ]; then
 fi
 echo "PASS Test 3: circuit breaker protects existing output"
 
-# Test 4: GitHub Sync skips unchanged content and uploads changed content
+# Test 4: GitHub Sync skips unchanged content and uploads valid JSON on change
 cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
 #!/bin/sh
 out=""
 method="GET"
+data_file=""
 prev=""
 for arg in "$@"; do
 	case "$prev" in
 		-o) out="$arg" ;;
 		-X) method="$arg" ;;
+		--data-binary) data_file="${arg#@}" ;;
 	esac
 	prev="$arg"
 done
@@ -147,6 +170,11 @@ if [ "$method" = "GET" ]; then
 	printf '{"sha":"abc1234","content":"%s"}\n' "$b64" > "$out"
 	printf '200'
 else
+	if ! node -e 'const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(!o.content||!o.sha||!o.branch) process.exit(1);' "$data_file"; then
+		printf '{"message":"invalid payload"}\n' > "$out"
+		printf '400'
+		exit 0
+	fi
 	printf '{"commit":{"sha":"deadbeef12345"}}\n' > "$out"
 	printf '201'
 fi
