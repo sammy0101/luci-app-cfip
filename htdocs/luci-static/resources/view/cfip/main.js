@@ -290,14 +290,16 @@ return view.extend({
 			})
 		}, _('下載 / 更新 CloudflareST'));
 
+		var lastLogText = (logData && logData.log) || '';
 		var logBoxEl = E('pre', {
-			'style': 'max-height:260px; overflow:auto; padding:10px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:12px;'
-		}, (logData && logData.log) || '');
+			'style': 'max-height:240px; overflow:auto; padding:10px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:12px; margin:0;'
+		}, lastLogText);
 
 		var clearLogBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-reset',
 			'click': ui.createHandlerFn(this, function() {
 				return callClearLog().then(function() {
+					lastLogText = '';
 					logBoxEl.textContent = '';
 				});
 			})
@@ -328,8 +330,16 @@ return view.extend({
 				])
 			]),
 			E('div', { 'style': 'margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;' }, [
-				runBtn, syncBtn, dlBtn, clearLogBtn
+				runBtn, syncBtn, dlBtn
 			])
+		]);
+
+		var logSection = E('div', { 'class': 'cbi-section' }, [
+			E('div', { 'style': 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;' }, [
+				E('h3', { 'style': 'margin:0;' }, _('運行日誌（超過 5MB 自動清除 / 機密 Token 已遮罩）')),
+				clearLogBtn
+			]),
+			logBoxEl
 		]);
 
 		var m, s, o;
@@ -425,7 +435,7 @@ return view.extend({
 
 		o = s.taboption('general', form.ListValue, 'output_format', _('本地與上傳清單格式'));
 		o.value('ip_only', _('純 IP（每行一個）'));
-		o.value('ip_comment', _('IP#節點(城市):延遲_速度（如 172.66.194.165#ORD(芝加哥):39ms_109.79MB/s）'));
+		o.value('ip_comment', _('IP#節點(城市):延遲 | 速度（如 104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s）'));
 		o.value('csv', _('完整 CSV（含排名/延遲/丟包/速度）'));
 
 		o = s.taboption('general', form.Value, 'output_file', _('本地輸出檔案路徑'));
@@ -530,11 +540,6 @@ return view.extend({
 			])
 		]);
 
-		var logSection = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('運行日誌（機密 Token 已自動遮罩）')),
-			logBoxEl
-		]);
-
 		poll.add(function() {
 			return Promise.all([
 				callGetStatus(),
@@ -544,6 +549,7 @@ return view.extend({
 				var st = res[0] || {};
 				var r = res[1] || {};
 				var lg = res[2] || {};
+				var nextLog = (lg && lg.log) || '';
 				statusStateEl.textContent = formatPhase(st.phase);
 				engineEl.textContent = st.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）');
 				directEl.textContent = formatDirectText(st);
@@ -554,17 +560,25 @@ return view.extend({
 				runBtn.disabled = !!st.running;
 				syncBtn.disabled = !!st.running;
 				renderResultsRows(tbody, r);
-				logBoxEl.textContent = (lg && lg.log) || '';
+				if (nextLog !== lastLogText) {
+					lastLogText = nextLog;
+					logBoxEl.textContent = nextLog;
+					logBoxEl.scrollTop = logBoxEl.scrollHeight;
+				}
 			});
 		}, 3);
 
 		return m.render().then(function(formEl) {
-			return E('div', { 'class': 'cbi-map' }, [
+			var container = E('div', { 'class': 'cbi-map' }, [
 				statusSection,
+				logSection,
 				formEl,
-				resultsSection,
-				logSection
+				resultsSection
 			]);
+			window.requestAnimationFrame(function() {
+				logBoxEl.scrollTop = logBoxEl.scrollHeight;
+			});
+			return container;
 		});
 	}
 });
