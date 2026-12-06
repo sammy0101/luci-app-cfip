@@ -9,7 +9,7 @@
 - **雙模式測速引擎**：
   - **CloudflareST (`cfst`)**：介面一鍵下載/更新（預設適配 `x86_64` / `amd64`），支援預設 GitHub 反代鏡像與自定義地址。
   - **內建 `curl` 備援模式**：無需外部二進制檔即可透過 `curl --resolve --interface` 進行直連 TLS TTFB 與吞吐量測試。
-- **靈活 IP 源管理**：內建 Cloudflare 官方 IPv4/IPv6 CIDR、本地自訂 IP/CIDR 文字框、多組遠端 URL 訂閱合併去重。
+- **統一 IP 源管理**：自動從 Cloudflare 官方 `ips-v4` / `ips-v6` 即時拉取最新段（含離線備援），並於單一文字框自動識別混合輸入的 IP、CIDR 與 `http(s)://` 遠端訂閱網址，合併去重。
 - **定時自動優選**：透過系統 `crond` 依自訂週期自動運行。
 - **GitHub 自動上傳**：使用輕量 `curl` 呼叫 GitHub Contents REST API（無需安裝 `git`），自動偵測檔案 `sha`、支援只在內容變化時提交。
 - **安全與熔斷保護**：UCI 檔案權限鎖定 `0600`，Token 日誌自動遮罩為 `<REDACTED>`；若測速結果為 0 筆有效 IP，自動觸發熔斷保護，不覆蓋本地或 GitHub 線上清單。
