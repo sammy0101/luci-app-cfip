@@ -265,7 +265,7 @@ return view.extend({
 
 		o = s.taboption('general', form.ListValue, 'output_format', _('本地與上傳清單格式'));
 		o.value('ip_only', _('純 IP（每行一個）'));
-		o.value('ip_comment', _('IP#延遲_速度（如 1.1.1.1#45ms_12.5MB/s）'));
+		o.value('ip_comment', _('IP#節點(城市):延遲_速度（如 172.66.194.165#ORD(芝加哥):39ms_109.79MB/s）'));
 		o.value('csv', _('完整 CSV（含排名/延遲/丟包/速度）'));
 
 		o = s.taboption('general', form.Value, 'output_file', _('本地輸出檔案路徑'));
@@ -303,7 +303,7 @@ return view.extend({
 		o.default = '0';
 
 		o = s.taboption('sources', form.TextValue, 'custom_ips', _('自訂 IP 源（自動識別 IP / CIDR / 訂閱 URL）'),
-			_('每行輸入一筆，可自由混用 IP（1.1.1.1）、CIDR 網段（104.16.0.0/13）或遠端訂閱網址（https://...），支援以 # 開頭的註解。'));
+			_('每行輸入一筆，可自由混用 IP（1.1.1.1 / 1.1.1.1:443#備註）、CIDR 網段或遠端訂閱網址（https://...），支援以 # 開頭的註解。'));
 		o.rows = 10;
 		o.placeholder = '104.16.0.0/13\n1.1.1.1\nhttps://example.com/cf_ips.txt';
 
