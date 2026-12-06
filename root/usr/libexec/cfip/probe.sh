@@ -71,23 +71,27 @@ cfip_probe_cfst() {
 	local raw_csv="$2"
 	local cfst_bin="$3"
 	local threads="$4"
-	local max_latency="$5"
-	local min_speed="$6"
-	local speed_url="$7"
-	local top_n="$8"
+	local min_latency="$5"
+	local max_latency="$6"
+	local min_speed="$7"
+	local speed_url="$8"
+	local top_n="$9"
 	local test_dn
 
-	test_dn="$top_n"
-	if [ "$test_dn" -lt 10 ]; then
-		test_dn=10
+	test_dn=$((top_n + 5))
+	if [ "$test_dn" -lt 15 ]; then
+		test_dn=15
 	fi
 
 	set -- -f "$source_file" -n "$threads" -tl "$max_latency" -dn "$test_dn" -url "$speed_url" -o "$raw_csv"
+	if [ "${min_latency:-0}" -gt 0 ] 2>/dev/null; then
+		set -- "$@" -tll "$min_latency"
+	fi
 	if awk -v s="$min_speed" 'BEGIN{exit (s+0 > 0) ? 0 : 1}'; then
 		set -- "$@" -sl "$min_speed"
 	fi
 
-	cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tl $max_latency -dn $test_dn (direct=$CFIP_DIRECT_ACTIVE)"
+	cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn (direct=$CFIP_DIRECT_ACTIVE)"
 	"$cfst_bin" "$@" >/dev/null 2>&1 || return 1
 	[ -s "$raw_csv" ]
 }
@@ -95,12 +99,13 @@ cfip_probe_cfst() {
 cfip_probe_curl() {
 	local source_file="$1"
 	local raw_csv="$2"
-	local max_latency="$3"
-	local min_speed="$4"
-	local speed_url="$5"
-	local top_n="$6"
-	local direct_connect="${7:-1}"
-	local wan_dev="${8:-}"
+	local min_latency="$3"
+	local max_latency="$4"
+	local min_speed="$5"
+	local speed_url="$6"
+	local top_n="$7"
+	local direct_connect="${8:-1}"
+	local wan_dev="${9:-}"
 	local sample_file="${raw_csv}.samples.$$"
 	local tmp_unsorted="${raw_csv}.unsorted.$$"
 	local host
@@ -144,8 +149,8 @@ cfip_probe_curl() {
 			2*|3*|4*)
 				lat_ms="$(awk -v t="$ttfb_s" 'BEGIN{printf "%.2f", t * 1000}')"
 				speed_mbs="$(awk -v b="$speed_bps" 'BEGIN{printf "%.2f", b / 1048576}')"
-				if awk -v l="$lat_ms" -v ml="$max_latency" -v sp="$speed_mbs" -v ms="$min_speed" \
-					'BEGIN{exit ((l + 0 <= ml + 0) && (sp + 0 >= ms + 0)) ? 0 : 1}'; then
+				if awk -v l="$lat_ms" -v tll="$min_latency" -v ml="$max_latency" -v sp="$speed_mbs" -v ms="$min_speed" \
+					'BEGIN{exit ((l + 0 >= tll + 0) && (l + 0 <= ml + 0) && (sp + 0 >= ms + 0)) ? 0 : 1}'; then
 					printf '%s,1,1,0.00%%,%s,%s,CURL\n' "$ip" "$lat_ms" "$speed_mbs" >> "$tmp_unsorted"
 				fi
 				;;
@@ -154,7 +159,7 @@ cfip_probe_curl() {
 
 	printf 'IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區\n' > "$raw_csv"
 	if [ -s "$tmp_unsorted" ]; then
-		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$top_n" >> "$raw_csv"
+		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$((top_n + 5))" >> "$raw_csv"
 	fi
 
 	rm -f "$sample_file" "$tmp_unsorted"
@@ -167,9 +172,10 @@ cfip_format_results() {
 	local out_format="$3"
 	local out_txt="$4"
 	local out_json="$5"
+	local filter_zero="${6:-1}"
 	local clean_rows="${raw_csv}.rows.$$"
 
-	awk -F',' -v max_n="$top_n" '
+	awk -F',' -v max_n="$top_n" -v fz="$filter_zero" '
 	NR == 1 { next }
 	{
 		gsub(/\r/, "", $0)
@@ -182,9 +188,22 @@ cfip_format_results() {
 		gsub(/^[[:space:]]+|[[:space:]]+$/, "", lat)
 		gsub(/^[[:space:]]+|[[:space:]]+$/, "", spd)
 		gsub(/^[[:space:]]+|[[:space:]]+$/, "", colo)
-		count++
-		if (count <= max_n) {
-			printf "%d|%s|%s|%s|%s|%s\n", count, ip, loss, lat, spd, colo
+		total++
+		r_ip[total] = ip
+		r_loss[total] = loss
+		r_lat[total] = lat
+		r_spd[total] = spd
+		r_colo[total] = colo
+		if ((spd + 0) > 0) nonzero++
+	}
+	END {
+		out_cnt = 0
+		for (i = 1; i <= total; i++) {
+			if (fz == "1" && nonzero > 0 && (r_spd[i] + 0) <= 0) continue
+			out_cnt++
+			if (out_cnt <= max_n) {
+				printf "%d|%s|%s|%s|%s|%s\n", out_cnt, r_ip[i], r_loss[i], r_lat[i], r_spd[i], r_colo[i]
+			}
 		}
 	}' "$raw_csv" > "$clean_rows"
 
@@ -193,6 +212,10 @@ cfip_format_results() {
 	if [ "$valid_count" -eq 0 ]; then
 		rm -f "$clean_rows"
 		return 1
+	fi
+
+	if awk -F'|' '($4 + 0) < 1.0 { found=1 } END { exit (found ? 0 : 1) }' "$clean_rows"; then
+		cfip_log WARN "Detected sub-1ms latency; traffic may still be hitting local proxy loopback"
 	fi
 
 	case "$out_format" in
@@ -236,13 +259,15 @@ cfip_run_probe() {
 	local out_txt="$2"
 	local out_json="$3"
 
-	local probe_mode cfst_bin threads max_latency min_speed speed_url top_n out_format
+	local probe_mode cfst_bin threads min_latency max_latency min_speed filter_zero speed_url top_n out_format
 	local direct_connect direct_nft wan_dev
 	probe_mode="$(cfip_uci_get probe_mode 'auto')"
 	cfst_bin="$(cfip_uci_get cfst_bin '/usr/bin/cfst')"
 	threads="$(cfip_uci_get threads '200')"
+	min_latency="$(cfip_uci_get min_latency '1')"
 	max_latency="$(cfip_uci_get max_latency '250')"
 	min_speed="$(cfip_uci_get min_speed '0')"
+	filter_zero="$(cfip_uci_get filter_zero_speed '1')"
 	speed_url="$(cfip_uci_get speed_url 'https://speed.cloudflare.com/__down?bytes=50000000')"
 	top_n="$(cfip_uci_get top_n '10')"
 	out_format="$(cfip_uci_get output_format 'ip_only')"
@@ -262,21 +287,21 @@ cfip_run_probe() {
 	case "$probe_mode" in
 		cfst)
 			if [ -x "$cfst_bin" ]; then
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
+				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
 				ok=1
 			fi
 			;;
 		curl)
-			cfip_probe_curl "$source_file" "$raw_csv" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" && ok=0
+			cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" && ok=0
 			;;
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
+				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" && ok=0
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
-				cfip_probe_curl "$source_file" "$raw_csv" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" && ok=0
+				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" && ok=0
 			fi
 			;;
 	esac
@@ -290,7 +315,7 @@ cfip_run_probe() {
 		return 1
 	fi
 
-	cfip_format_results "$raw_csv" "$top_n" "$out_format" "$out_txt" "$out_json"
+	cfip_format_results "$raw_csv" "$top_n" "$out_format" "$out_txt" "$out_json" "$filter_zero"
 	local fmt_rc=$?
 	rm -f "$raw_csv"
 	return "$fmt_rc"
