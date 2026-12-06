@@ -5,7 +5,7 @@
 ## 功能特色
 
 - **現代 LuCI 前端**：純 JavaScript (`L.form` / `L.Poll`) + `rpcd` `ubus` 後端，不依賴 `luci-compat`。
-- **強制直連防代理繞過**：支援自動清除代理環境變數、綁定真實 WAN 出口介面，並以 `cgroupv2 + nftables + ip rule` 僅針對測速進程繞過本機代理插件（OpenClash / Passwall / HomeProxy），不影響 LAN 設備。
+- **強制直連防代理繞過**：支援自動清除代理環境變數、綁定真實 WAN 出口介面，並以 `cgroupv2 + nftables + ip rule` 僅針對測速進程繞過本機代理插件（OpenClash / Passwall / HomeProxy），不影響 LAN 設備；針對 eBPF 代理（如 `honk` / `dae`）提供 `pname` 隔離支援。
 - **雙模式測速引擎**：
   - **CloudflareST (`cfst`)**：介面一鍵下載/更新（預設適配 `x86_64` / `amd64`），支援預設 GitHub 反代鏡像與自定義地址。
   - **內建 `curl` 備援模式**：無需外部二進制檔即可透過 `curl --resolve --interface` 進行直連 TLS TTFB 與吞吐量測試。
@@ -61,6 +61,19 @@ echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf
 ```sh
 apk update && apk add --allow-untrusted /tmp/luci-app-cfip-*.apk && rm -f /tmp/luci-app-cfip-*.apk && /etc/init.d/rpcd reload
 ```
+
+---
+
+## 代理插件直連相容設定
+
+- **OpenClash / Passwall / Passwall2 / HomeProxy / Nikki（`nftables` 類）**：保持本插件「強制直連測速」與「cgroupv2 + nftables 代理鏈旁路」開啟即可自動繞過（若日誌提示缺乏核心模組，請執行 `apk update && apk add kmod-nft-socket`）。
+- **`honk` / `dae`（eBPF 內核層透明代理）**：因 eBPF 攔截位置早於 `nftables`，請在 `honk` / `dae` 的 `routing { ... }` 規則**最上方**加入以下一行，放行測速進程直連（不影響 LAN 與系統其他 `curl` 流量）：
+
+```text
+pname(cfst, cfip_curl) -> direct(must)
+```
+
+---
 
 ## 解除安裝
 
