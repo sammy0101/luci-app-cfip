@@ -82,8 +82,13 @@ jobs:
             exit 1
           fi
           echo "Resolved SDK: ${SDK_TAR}"
+          EXPECTED_SHA=$(awk -v f="${SDK_TAR}" '$2 == f || $2 == "*" f {print $1; exit}' sha256sums)
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "Failed to resolve SHA256 for ${SDK_TAR}"
+            exit 1
+          fi
           curl -fsSL "${BASE_URL}/${SDK_TAR}" -o "${SDK_TAR}"
-          grep " ${SDK_TAR}$" sha256sums | sha256sum -c -
+          echo "${EXPECTED_SHA}  ${SDK_TAR}" | sha256sum -c -
           mkdir -p openwrt-sdk
           tar -xf "${SDK_TAR}" -C openwrt-sdk --strip-components=1
           rm -f "${SDK_TAR}"
@@ -92,7 +97,7 @@ jobs:
         run: |
           cd openwrt-sdk
           ./scripts/feeds update base packages luci
-          ./scripts/feeds install -d y luci-base curl ca-bundle jshn
+          ./scripts/feeds install -a
           mkdir -p "package/${PKG_NAME}"
           rsync -a --exclude='.git' --exclude='.github' --exclude='tests' ../src-repo/ "package/${PKG_NAME}/"
           chmod +x "package/${PKG_NAME}/root/etc/init.d/cfip"
@@ -103,6 +108,13 @@ jobs:
       - name: Build APK package
         run: |
           cd openwrt-sdk
+          cat > .config <<EOF
+          CONFIG_ALL_NONSHARED=n
+          CONFIG_ALL_KMODS=n
+          CONFIG_ALL=n
+          CONFIG_AUTOREMOVE=n
+          CONFIG_PACKAGE_${PKG_NAME}=m
+          EOF
           make defconfig
           make "package/${PKG_NAME}/compile" -j"$(nproc)" V=s
           mkdir -p ../dist
