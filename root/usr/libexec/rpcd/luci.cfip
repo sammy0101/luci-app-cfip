@@ -1,6 +1,8 @@
 #!/bin/sh
 
+# shellcheck disable=SC1091
 . /usr/share/libubox/jshn.sh
+# shellcheck disable=SC1091
 . /usr/libexec/cfip/common.sh
 
 cfip_download_cfst() {
