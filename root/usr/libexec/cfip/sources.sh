@@ -34,9 +34,16 @@ cfip_normalize_ip_lines() {
 		sub(/#.*/, "", $0)
 		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
 		if ($0 == "") next
-		split($0, parts, /[[:space:],]+/)
+		split($0, parts, /[[:space:],;]+/)
 		cand = parts[1]
-		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/) {
+		gsub(/^"+|"+$/, "", cand)
+		if (cand ~ /^\[[0-9A-Fa-f:]+\](:[0-9]+)?$/) {
+			sub(/^\[/, "", cand)
+			sub(/\](:[0-9]+)?$/, "", cand)
+		} else if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]+$/) {
+			sub(/:[0-9]+$/, "", cand)
+		}
+		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || (index(cand, ":") > 0 && cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/)) {
 			if (!(cand in seen)) {
 				seen[cand] = 1
 				print cand
@@ -58,15 +65,22 @@ cfip_parse_mixed_sources() {
 		sub(/[[:space:]]+#.*$/, "", $0)
 		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
 		if ($0 == "") next
-		split($0, parts, /[[:space:],]+/)
+		split($0, parts, /[[:space:],;]+/)
 		cand = parts[1]
+		gsub(/^"+|"+$/, "", cand)
 		if (cand ~ /^https?:\/\/[^[:space:]]+$/) {
 			print cand >> url_f
 			next
 		}
 		sub(/#.*/, "", cand)
 		if (cand == "") next
-		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/) {
+		if (cand ~ /^\[[0-9A-Fa-f:]+\](:[0-9]+)?$/) {
+			sub(/^\[/, "", cand)
+			sub(/\](:[0-9]+)?$/, "", cand)
+		} else if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]+$/) {
+			sub(/:[0-9]+$/, "", cand)
+		}
+		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || (index(cand, ":") > 0 && cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/)) {
 			print cand >> ip_f
 		} else {
 			print cand >> bad_f
