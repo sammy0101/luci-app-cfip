@@ -302,13 +302,10 @@ return view.extend({
 			_('優先從官方 https://www.cloudflare.com/ips-v6 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
 		o.default = '0';
 
-		o = s.taboption('sources', form.TextValue, 'custom_ips', _('自訂本地 IP / CIDR 源'),
-			_('每行輸入一個 IP 或 CIDR 網段（例如 104.16.0.0/13 或 1.1.1.1），支援以 # 開頭的註解。'));
-		o.rows = 8;
-
-		o = s.taboption('sources', form.DynamicList, 'source_urls', _('遠端 IP 源訂閱 URL'),
-			_('每次優選前自動抓取並與本地 IP 源合併去重（僅支援 http/https 純文字清單）。'));
-		o.placeholder = 'https://example.com/cf_ips.txt';
+		o = s.taboption('sources', form.TextValue, 'custom_ips', _('自訂 IP 源（自動識別 IP / CIDR / 訂閱 URL）'),
+			_('每行輸入一筆，可自由混用 IP（1.1.1.1）、CIDR 網段（104.16.0.0/13）或遠端訂閱網址（https://...），支援以 # 開頭的註解。'));
+		o.rows = 10;
+		o.placeholder = '104.16.0.0/13\n1.1.1.1\nhttps://example.com/cf_ips.txt';
 
 		o = s.taboption('schedule', form.Flag, 'cron_enabled', _('啟用定時自動優選'));
 		o.rmempty = false;
