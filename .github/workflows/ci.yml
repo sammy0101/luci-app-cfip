@@ -9,10 +9,10 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: "Release tag name (used when publish_release is true)"
+        description: "Release tag (e.g. v1.0.2; leave empty to use Makefile PKG_VERSION)"
         required: false
         type: string
-        default: "v1.0.0"
+        default: ""
 
 permissions:
   contents: write
@@ -94,12 +94,30 @@ jobs:
           rm -f "${SDK_TAR}"
 
       - name: Configure feeds and stage luci-app-cfip
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           cd openwrt-sdk
           ./scripts/feeds update base packages luci
           ./scripts/feeds install -a
           mkdir -p "package/${PKG_NAME}"
           rsync -a --exclude='.git' --exclude='.github' --exclude='tests' ../src-repo/ "package/${PKG_NAME}/"
+          RAW_TAG="${INPUT_RELEASE_TAG}"
+          if [ -z "$RAW_TAG" ] && [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          if [ -n "$RAW_TAG" ]; then
+            BUILD_VER="${RAW_TAG#v}"
+            if ! printf '%s' "$BUILD_VER" | grep -Eq '^[0-9]+(\.[0-9]+)*(-r[0-9]+)?$'; then
+              echo "ERROR: Invalid version from tag '$RAW_TAG'"
+              exit 1
+            fi
+            BUILD_VER="${BUILD_VER%%-r*}"
+            sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${BUILD_VER}/" "package/${PKG_NAME}/Makefile"
+          fi
+          FINAL_VER=$(awk -F':=' '/^PKG_VERSION:=/{print $2; exit}' "package/${PKG_NAME}/Makefile")
+          echo "RESOLVED_TAG=v${FINAL_VER}" >> "$GITHUB_ENV"
+          echo "Building package version: ${FINAL_VER}"
           chmod +x "package/${PKG_NAME}/root/etc/init.d/cfip"
           chmod +x "package/${PKG_NAME}/root/etc/uci-defaults/99_cfip"
           chmod +x "package/${PKG_NAME}/root/usr/libexec/rpcd/luci.cfip"
@@ -170,6 +188,6 @@ jobs:
         if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_release }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || env.RESOLVED_TAG }}
           files: dist/*
           generate_release_notes: true
