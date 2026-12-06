@@ -101,7 +101,7 @@ cfip_probe_curl() {
 	local top_n="$6"
 	local sample_file="${raw_csv}.samples.$$"
 	local tmp_unsorted="${raw_csv}.unsorted.$$"
-	local host port_url
+	local host
 
 	host="$(printf '%s' "$speed_url" | awk -F/ '{print $3}' | awk -F: '{print $1}')"
 	if [ -z "$host" ]; then
@@ -199,6 +199,7 @@ cfip_format_results() {
 			;;
 	esac
 
+	# shellcheck disable=SC1091
 	. /usr/share/libubox/jshn.sh
 	json_init
 	json_add_string "updated_at" "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
