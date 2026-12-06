@@ -336,3 +336,33 @@ if [ "$(wc -l < "$FALLBACK_OUT" | tr -d ' ')" -lt "10" ]; then
 	exit 1
 fi
 echo "PASS Test 8: official Cloudflare ips-v4 live sync & offline fallback"
+
+# Test 9: cfst HTTPing + cfcolo sanitization & argument forwarding
+MOCK_CFST="$TMP_TEST_DIR/bin/mock_cfst"
+ARGS_LOG="$TMP_TEST_DIR/cfst_args.txt"
+cat > "$MOCK_CFST" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" > "$CFST_ARGS_LOG"
+out=""
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+	esac
+	prev="$arg"
+done
+printf 'IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码\n172.64.72.216,4,4,0.00%%,166.32,22.88,SJC\n' > "$out"
+EOF
+chmod +x "$MOCK_CFST"
+export CFST_ARGS_LOG="$ARGS_LOG"
+
+if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_out.csv" "$MOCK_CFST" 100 1 250 0 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 " nrt, sin , sjc "; then
+	echo "FAIL Test 9: cfip_probe_cfst failed"
+	exit 1
+fi
+if ! grep -qxF -- "-httping" "$ARGS_LOG" || ! grep -qxF -- "NRT,SIN,SJC" "$ARGS_LOG"; then
+	echo "FAIL Test 9: missing sanitized -httping or -cfcolo args"
+	cat "$ARGS_LOG"
+	exit 1
+fi
+echo "PASS Test 9: cfst -httping and -cfcolo sanitization"
