@@ -233,3 +233,31 @@ if [ "$(jsonfilter -i "$TMP_TEST_DIR/fmt.json" -e '@.count')" != "2" ]; then
 	exit 1
 fi
 echo "PASS Test 5: valid CSV formatting and top_n truncation"
+
+# Test 6: GitHub proxy preset/custom selection & direct proxy env scrubbing
+cat > "$MOCK_UCI_FILE" <<EOF
+github_proxy_preset=https://ghfast.top
+github_api_proxy=https://custom.example.com
+EOF
+if [ "$(cfip_get_github_proxy)" != "https://ghfast.top" ]; then
+	echo "FAIL Test 6a: expected preset https://ghfast.top"
+	exit 1
+fi
+
+cat > "$MOCK_UCI_FILE" <<EOF
+github_proxy_preset=custom
+github_api_proxy=https://custom.example.com
+EOF
+if [ "$(cfip_get_github_proxy)" != "https://custom.example.com" ]; then
+	echo "FAIL Test 6b: expected custom https://custom.example.com"
+	exit 1
+fi
+
+export http_proxy="http://127.0.0.1:7890"
+export https_proxy="http://127.0.0.1:7890"
+cfip_direct_enter 0
+if [ -n "${http_proxy:-}" ] || [ -n "${https_proxy:-}" ]; then
+	echo "FAIL Test 6c: proxy env vars were not scrubbed"
+	exit 1
+fi
+echo "PASS Test 6: GitHub proxy preset/custom resolution & direct env scrubbing"
