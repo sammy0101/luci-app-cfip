@@ -71,6 +71,13 @@ function formatSyncStatus(st) {
 	return map[st] || st || _('未知');
 }
 
+function formatDirectText(st) {
+	if (!st || !st.direct_connect)
+		return _('已關閉（跟隨系統預設路由）');
+	var wan = st.wan_dev ? st.wan_dev : _('自動偵測');
+	return _('已啟用強制直連（WAN: %s + cgroupv2/nft 旁路）').format(wan);
+}
+
 function renderResultsRows(tbody, data) {
 	while (tbody.firstChild)
 		tbody.removeChild(tbody.firstChild);
@@ -112,6 +119,7 @@ return view.extend({
 
 		var statusStateEl = E('strong', {}, formatPhase(statusData.phase));
 		var engineEl = E('span', {}, statusData.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）'));
+		var directEl = E('span', {}, formatDirectText(statusData));
 		var lastRunEl = E('span', {}, statusData.last_run || _('尚未執行'));
 		var countEl = E('span', {}, String(statusData.last_count || 0));
 		var syncEl = E('span', {}, formatSyncStatus(statusData.last_sync_status) + (statusData.last_sync_time ? (' (' + statusData.last_sync_time + ')') : ''));
@@ -149,6 +157,10 @@ return view.extend({
 			})
 		}, _('下載 / 更新 CloudflareST'));
 
+		var logBoxEl = E('pre', {
+			'style': 'max-height:260px; overflow:auto; padding:10px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:12px;'
+		}, (logData && logData.log) || '');
+
 		var clearLogBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-reset',
 			'click': ui.createHandlerFn(this, function() {
@@ -168,6 +180,10 @@ return view.extend({
 				E('div', { 'class': 'tr' }, [
 					E('div', { 'class': 'td left' }, _('測速引擎狀態')),
 					E('div', { 'class': 'td left' }, engineEl)
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('直連防代理繞過')),
+					E('div', { 'class': 'td left' }, directEl)
 				]),
 				E('div', { 'class': 'tr' }, [
 					E('div', { 'class': 'td left' }, _('上次優選時間 / 數量')),
@@ -199,6 +215,21 @@ return view.extend({
 		o = s.taboption('general', form.Flag, 'enabled', _('啟用優選插件'));
 		o.rmempty = false;
 
+		o = s.taboption('general', form.Flag, 'direct_connect', _('強制直連測速（繞過本機代理插件）'),
+			_('強烈建議開啟：清除代理環境變數、綁定 WAN 實體出口，避免經由 OpenClash / Passwall / HomeProxy 測速導致失真。'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.taboption('general', form.Flag, 'direct_nft_bypass', _('啟用 cgroupv2 + nftables 進程旁路'),
+			_('僅對測速進程生效（不影響 LAN 設備），可讓 CloudflareST 繞過 REDIRECT / TPROXY / TUN 攔截。'));
+		o.depends('direct_connect', '1');
+		o.default = '1';
+
+		o = s.taboption('general', form.Value, 'direct_iface', _('指定直連 WAN 介面名稱（留空自動偵測）'),
+			_('預設留空會自動取得 network.interface.wan 實體介面（如 pppoe-wan、eth1）。'));
+		o.depends('direct_connect', '1');
+		o.placeholder = 'auto';
+
 		o = s.taboption('general', form.ListValue, 'probe_mode', _('測速引擎模式'));
 		o.value('auto', _('自動（優先 CloudflareST，無二進制則自動用 curl）'));
 		o.value('cfst', _('強制使用 CloudflareST'));
@@ -209,6 +240,21 @@ return view.extend({
 		o.value('arm64', 'ARM64 (aarch64)');
 		o.value('armv7', 'ARMv7');
 		o.value('386', 'x86 (32-bit)');
+
+		o = s.taboption('general', form.ListValue, 'github_proxy_preset', _('GitHub 下載反代鏡像（用於下載 CloudflareST）'),
+			_('若路由器直連 github.com 下載二進制檔緩慢或失敗，可選擇鏡像加速（不會用於傳送 PAT Token）。'));
+		o.value('', _('不使用反代（直連 / 走路由器預設網路）'));
+		o.value('https://ghfast.top', 'ghfast.top（韓國首爾節點）');
+		o.value('https://gh-proxy.org', 'gh-proxy.org（gh-proxy 官方新網域）');
+		o.value('https://gh-proxy.com', 'gh-proxy.com（高穩定公益鏡像）');
+		o.value('https://ghproxy.net', 'ghproxy.net（高可用公益鏡像）');
+		o.value('https://cdn.gh-proxy.com', 'cdn.gh-proxy.com（CDN 加速節點）');
+		o.value('https://ghfile.geekertao.top', 'ghfile.geekertao.top（通用加速鏡像）');
+		o.value('custom', _('自定義反代地址'));
+
+		o = s.taboption('general', form.Value, 'github_api_proxy', _('自定義 GitHub 下載反代地址'));
+		o.depends('github_proxy_preset', 'custom');
+		o.placeholder = 'https://your-gh-proxy.example.com';
 
 		o = s.taboption('general', form.Value, 'cfst_bin', _('CloudflareST 執行檔路徑'));
 		o.default = '/usr/bin/cfst';
@@ -288,9 +334,9 @@ return view.extend({
 		o = s.taboption('github', form.Value, 'commit_message', _('Git Commit 訊息'));
 		o.default = 'chore(cfip): update best Cloudflare IPs';
 
-		o = s.taboption('github', form.Value, 'github_api_proxy', _('GitHub 反代前綴 (可選)'),
-			_('若路由器直連 api.github.com 或 github.com 不穩，可填寫反代前綴。'));
-		o.placeholder = 'https://your-gh-proxy.example.com';
+		o = s.taboption('github', form.Value, 'github_upload_proxy', _('自建 GitHub API 反代地址 (可選)'),
+			_('僅建議填寫自建的 api.github.com 反代（如 Cloudflare Workers）。切勿將 PAT Token 傳送給第三方公開下載站。'));
+		o.placeholder = 'https://your-api-proxy.example.com';
 
 		o = s.taboption('github', form.Flag, 'skip_unchanged', _('內容無變化時略過提交'));
 		o.default = '1';
@@ -315,10 +361,6 @@ return view.extend({
 			])
 		]);
 
-		var logBoxEl = E('pre', {
-			'style': 'max-height:260px; overflow:auto; padding:10px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:12px;'
-		}, (logData && logData.log) || '');
-
 		var logSection = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('運行日誌（機密 Token 已自動遮罩）')),
 			logBoxEl
@@ -335,6 +377,7 @@ return view.extend({
 				var lg = res[2] || {};
 				statusStateEl.textContent = formatPhase(st.phase);
 				engineEl.textContent = st.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）');
+				directEl.textContent = formatDirectText(st);
 				lastRunEl.textContent = st.last_run || _('尚未執行');
 				countEl.textContent = String(st.last_count || 0);
 				syncEl.textContent = formatSyncStatus(st.last_sync_status) + (st.last_sync_time ? (' (' + st.last_sync_time + ')') : '');
