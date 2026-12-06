@@ -182,6 +182,26 @@ cfip_format_results() {
 	local clean_rows="${raw_csv}.rows.$$"
 
 	awk -F',' -v max_n="$top_n" -v fz="$filter_zero" '
+	BEGIN {
+		city["HKG"]="香港"; city["TPE"]="台北"; city["KHH"]="高雄"; city["MFM"]="澳門"
+		city["NRT"]="東京"; city["KIX"]="大阪"; city["FUK"]="福岡"; city["OKA"]="沖繩"
+		city["ICN"]="首爾"; city["SIN"]="新加坡"; city["KUL"]="吉隆坡"; city["BKK"]="曼谷"
+		city["MNL"]="馬尼拉"; city["CGK"]="雅加達"; city["HAN"]="河內"; city["SGN"]="胡志明市"
+		city["DEL"]="新德里"; city["BOM"]="孟買"; city["MAA"]="清奈"; city["DXB"]="杜拜"
+		city["DOH"]="杜哈"; city["SJC"]="聖荷西"; city["LAX"]="洛杉磯"; city["SEA"]="西雅圖"
+		city["SFO"]="舊金山"; city["ORD"]="芝加哥"; city["DFW"]="達拉斯"; city["IAH"]="休士頓"
+		city["IAD"]="華盛頓"; city["EWR"]="紐瓦克"; city["JFK"]="紐約"; city["BOS"]="波士頓"
+		city["ATL"]="亞特蘭大"; city["MIA"]="邁阿密"; city["DEN"]="丹佛"; city["PHX"]="鳳凰城"
+		city["LAS"]="拉斯維加斯"; city["YYZ"]="多倫多"; city["YVR"]="溫哥華"; city["YUL"]="蒙特婁"
+		city["LHR"]="倫敦"; city["MAN"]="曼徹斯特"; city["FRA"]="法蘭克福"; city["MUC"]="慕尼黑"
+		city["DUS"]="杜塞道夫"; city["AMS"]="阿姆斯特丹"; city["CDG"]="巴黎"; city["MRS"]="馬賽"
+		city["MAD"]="馬德里"; city["BCN"]="巴塞隆納"; city["MXP"]="米蘭"; city["FCO"]="羅馬"
+		city["ZRH"]="蘇黎世"; city["VIE"]="維也納"; city["WAW"]="華沙"; city["PRG"]="布拉格"
+		city["ARN"]="斯德哥爾摩"; city["CPH"]="哥本哈根"; city["OSL"]="奧斯陸"; city["HEL"]="赫爾辛基"
+		city["DUB"]="都柏林"; city["IST"]="伊斯坦堡"; city["SYD"]="雪梨"; city["MEL"]="墨爾本"
+		city["BNE"]="布里斯本"; city["PER"]="伯斯"; city["AKL"]="奧克蘭"; city["GRU"]="聖保羅"
+		city["JNB"]="約翰尼斯堡"
+	}
 	NR == 1 { next }
 	{
 		gsub(/\r/, "", $0)
@@ -194,12 +214,18 @@ cfip_format_results() {
 		gsub(/^[[:space:]]+|[[:space:]]+$/, "", lat)
 		gsub(/^[[:space:]]+|[[:space:]]+$/, "", spd)
 		gsub(/^[[:space:]]+|[[:space:]]+$/, "", colo)
+		colo_up = toupper(colo)
+		if (colo_up != "" && colo_up != "N/A" && colo_up != "CURL") {
+			colo_fmt = (colo_up in city) ? (colo_up "(" city[colo_up] ")") : colo_up
+		} else {
+			colo_fmt = colo
+		}
 		total++
 		r_ip[total] = ip
 		r_loss[total] = loss
 		r_lat[total] = lat
 		r_spd[total] = spd
-		r_colo[total] = colo
+		r_colo[total] = colo_fmt
 		if ((spd + 0) > 0) nonzero++
 	}
 	END {
@@ -230,7 +256,14 @@ cfip_format_results() {
 			awk -F'|' '{printf "%s,%s,%s,%s,%s,%s\n", $1, $2, $3, $4, $5, $6}' "$clean_rows" >> "$out_txt"
 			;;
 		ip_comment)
-			awk -F'|' '{printf "%s#%sms_%sMB/s\n", $2, $4, $5}' "$clean_rows" > "$out_txt"
+			awk -F'|' '{
+				lat_int = sprintf("%.0f", $4 + 0)
+				if ($6 != "" && $6 != "N/A" && $6 != "CURL") {
+					printf "%s#%s:%sms_%sMB/s\n", $2, $6, lat_int, $5
+				} else {
+					printf "%s#%sms_%sMB/s\n", $2, lat_int, $5
+				}
+			}' "$clean_rows" > "$out_txt"
 			;;
 		ip_only|*)
 			awk -F'|' '{print $2}' "$clean_rows" > "$out_txt"
