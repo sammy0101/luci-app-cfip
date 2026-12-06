@@ -75,9 +75,13 @@ sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/r
 sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/gh_sync.sh" > "$TMP_TEST_DIR/gh_sync.sh"
 cp "$REPO_ROOT/root/usr/libexec/cfip/sources.sh" "$TMP_TEST_DIR/sources.sh"
 
+# shellcheck disable=SC1091
 . "$TMP_TEST_DIR/common.sh"
+# shellcheck disable=SC1091
 . "$TMP_TEST_DIR/sources.sh"
+# shellcheck disable=SC1091
 . "$TMP_TEST_DIR/probe.sh"
+# shellcheck disable=SC1091
 . "$TMP_TEST_DIR/gh_sync.sh"
 
 # Test 1: Source normalization & deduplication
