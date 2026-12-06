@@ -20,15 +20,16 @@
 
 ### 方式 A：SSH 一鍵全自動安裝與升級（推薦，免手動下載）
 
-在路由器 SSH 執行以下指令，會自動向 GitHub Releases 取得最新版 `.apk` 與簽名公鑰、驗證簽章安裝，並在完成後自動刪除 `/tmp/` 暫存檔：
+在路由器 SSH 執行以下短指令（自動匯入公鑰、下載最新 `.apk` 安裝並清除 `/tmp/` 暫存檔）：
 
 ```sh
-wget -qO /tmp/cfip.json "https://api.github.com/repos/sammy0101/luci-app-cfip/releases/latest" && APK_URL=$(awk -F'"' '/"browser_download_url":/ && $4 ~ /\.apk$/ {print $4; exit}' /tmp/cfip.json) && PEM_URL=$(awk -F'"' '/"browser_download_url":/ && $4 ~ /luci-app-cfip\.pem$/ {print $4; exit}' /tmp/cfip.json) && [ -n "$APK_URL" ] && mkdir -p /etc/apk/keys && wget -qO /tmp/cfip.pem "$PEM_URL" && grep -q "BEGIN PUBLIC KEY" /tmp/cfip.pem && mv /tmp/cfip.pem /etc/apk/keys/luci-app-cfip.pem && (grep -qxF '/etc/apk/keys/luci-app-cfip.pem' /etc/sysupgrade.conf || echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf) && wget -O /tmp/luci-app-cfip.apk "$APK_URL" && apk update && apk add /tmp/luci-app-cfip.apk && rm -f /tmp/luci-app-cfip.apk /tmp/cfip.json && /etc/init.d/rpcd reload
+wget -qO- "https://raw.githubusercontent.com/sammy0101/luci-app-cfip/main/install.sh" | sh
 ```
 
-> 若路由器下載 GitHub Release 檔案較慢，可使用鏡像前綴加速下載（先設定 `M="https://ghfast.top/"`）：
+> 若路由器直連 GitHub 下載較慢，可改用鏡像加速版：
 > ```sh
-> M="https://ghfast.top/" && wget -qO /tmp/cfip.json "https://api.github.com/repos/sammy0101/luci-app-cfip/releases/latest" && APK_URL=$(awk -F'"' '/"browser_download_url":/ && $4 ~ /\.apk$/ {print $4; exit}' /tmp/cfip.json) && PEM_URL=$(awk -F'"' '/"browser_download_url":/ && $4 ~ /luci-app-cfip\.pem$/ {print $4; exit}' /tmp/cfip.json) && [ -n "$APK_URL" ] && mkdir -p /etc/apk/keys && wget -qO /tmp/cfip.pem "${M}${PEM_URL}" && grep -q "BEGIN PUBLIC KEY" /tmp/cfip.pem && mv /tmp/cfip.pem /etc/apk/keys/luci-app-cfip.pem && (grep -qxF '/etc/apk/keys/luci-app-cfip.pem' /etc/sysupgrade.conf || echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf) && wget -O /tmp/luci-app-cfip.apk "${M}${APK_URL}" && apk update && apk add /tmp/luci-app-cfip.apk && rm -f /tmp/luci-app-cfip.apk /tmp/cfip.json && /etc/init.d/rpcd reload
+> M="https://ghfast.top/"
+> wget -qO- "${M}https://raw.githubusercontent.com/sammy0101/luci-app-cfip/main/install.sh" | MIRROR="$M" sh
 > ```
 
 ---
@@ -37,10 +38,12 @@ wget -qO /tmp/cfip.json "https://api.github.com/repos/sammy0101/luci-app-cfip/re
 
 > 導入一次簽名公鑰後，未來升級新版 `.apk` 皆可直接在 **LuCI → 系統 → 軟體套件 → 上傳套件** 安裝，不再出現 `UNTRUSTED signature` 錯誤。
 
-#### 1. 在路由器 SSH 執行 `wget` 一鍵導入簽名公鑰（僅需執行一次）
+#### 1. 在路由器 SSH 導入簽名公鑰（僅需執行一次）
 
 ```sh
-mkdir -p /etc/apk/keys && wget -O /tmp/luci-app-cfip.pem "https://github.com/sammy0101/luci-app-cfip/releases/latest/download/luci-app-cfip.pem" && grep -q "BEGIN PUBLIC KEY" /tmp/luci-app-cfip.pem && mv /tmp/luci-app-cfip.pem /etc/apk/keys/luci-app-cfip.pem && (grep -qxF '/etc/apk/keys/luci-app-cfip.pem' /etc/sysupgrade.conf || echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf) && ls -la /etc/apk/keys/luci-app-cfip.pem
+mkdir -p /etc/apk/keys
+wget -O /etc/apk/keys/luci-app-cfip.pem "https://github.com/sammy0101/luci-app-cfip/releases/latest/download/luci-app-cfip.pem"
+echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf
 ```
 
 #### 2. LuCI 網頁直接安裝
