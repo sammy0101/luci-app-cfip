@@ -1,9 +1,13 @@
 #!/bin/sh
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
 . "${SCRIPT_DIR}/common.sh"
+# shellcheck disable=SC1091
 . "${SCRIPT_DIR}/sources.sh"
+# shellcheck disable=SC1091
 . "${SCRIPT_DIR}/probe.sh"
+# shellcheck disable=SC1091
 . "${SCRIPT_DIR}/gh_sync.sh"
 
 MODE="${1:-full}"
