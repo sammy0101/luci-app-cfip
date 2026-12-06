@@ -1,7 +1,7 @@
 #!/bin/sh
 
 cfip_sanitize_cfcolo() {
-	printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -cd 'A-Z,' | sed 's/,,*/,/g; s/^,//; s/,$//'
+	printf '%s' "$1" | awk '{ s = toupper($0); gsub(/[^A-Z,]/, "", s); gsub(/,,*/, ",", s); gsub(/^,|,$/, "", s); printf "%s", s }'
 }
 
 cfip_sample_candidates_from_sources() {
