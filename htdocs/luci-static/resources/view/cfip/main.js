@@ -259,6 +259,15 @@ return view.extend({
 		o = s.taboption('general', form.Value, 'cfst_bin', _('CloudflareST 執行檔路徑'));
 		o.default = '/usr/bin/cfst';
 
+		o = s.taboption('general', form.Flag, 'httping', _('啟用 HTTPing 延遲測速（支援指定機房篩選）'),
+			_('開啟後改用 HTTP 協定測速，並可於下方指定只要日/韓/新/美等機房，排除香港 HKG。'));
+		o.default = '0';
+
+		o = s.taboption('general', form.Value, 'cfcolo', _('指定機房代碼 (-cfcolo，留空不限地區)'),
+			_('以英文逗號分隔三字機場代碼，例如 NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD；填入時會自動套用 HTTPing 過濾。'));
+		o.depends('httping', '1');
+		o.placeholder = 'NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD';
+
 		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
 		o.datatype = 'range(1,200)';
 		o.default = '10';
@@ -276,7 +285,8 @@ return view.extend({
 		o.datatype = 'uinteger';
 		o.default = '1';
 
-		o = s.taboption('general', form.Value, 'max_latency', _('最大平均延遲上限 (ms)'));
+		o = s.taboption('general', form.Value, 'max_latency', _('最大平均延遲上限 (ms)'),
+			_('若要包含美西 / 芝加哥等較遠機房（160–250ms），可設為 280 或 300。'));
 		o.datatype = 'uinteger';
 		o.default = '250';
 
