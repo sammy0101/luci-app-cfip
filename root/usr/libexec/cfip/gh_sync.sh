@@ -14,7 +14,7 @@ cfip_sync_github() {
 	branch="$(cfip_uci_get github_branch 'main')"
 	remote_path="$(cfip_uci_get github_path 'best_ips.txt')"
 	token="$(cfip_uci_get github_token '')"
-	proxy="$(cfip_uci_get github_api_proxy '')"
+	proxy="$(cfip_uci_get github_upload_proxy '')"
 	commit_msg="$(cfip_uci_get commit_message 'chore(cfip): update best Cloudflare IPs')"
 	skip_unchanged="$(cfip_uci_get skip_unchanged '1')"
 
