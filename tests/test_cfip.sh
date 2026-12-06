@@ -224,11 +224,11 @@ if [ "$RC" != "0" ]; then
 fi
 echo "PASS Test 4: GitHub sync sha check, skip unchanged, and PUT upload"
 
-# Test 5: Valid CSV result formatting (ORD(芝加哥):39ms_109.79MB/s + top_n + JSON validity)
+# Test 5: Valid CSV result formatting (SEA(西雅圖):348ms | 27.76 MB/s + top_n + JSON validity)
 VALID_CSV="$TMP_TEST_DIR/valid.csv"
 cat > "$VALID_CSV" <<'EOF'
 IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
-172.66.194.165,4,4,0.00%,39.12,109.79,ORD
+104.21.231.10,4,4,0.00%,348.12,27.76,SEA
 104.16.2.2,4,4,0.00%,51.0,15.40,HKG
 104.16.3.3,4,4,0.00%,65.0,11.10,NRT
 EOF
@@ -237,7 +237,7 @@ if ! cfip_format_results "$VALID_CSV" 2 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$T
 	exit 1
 fi
 FIRST_LINE="$(head -n 1 "$TMP_TEST_DIR/fmt.txt")"
-if [ "$FIRST_LINE" != "172.66.194.165#ORD(芝加哥):39ms_109.79MB/s" ]; then
+if [ "$FIRST_LINE" != "104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s" ]; then
 	echo "FAIL Test 5: unexpected ip_comment format: $FIRST_LINE"
 	exit 1
 fi
@@ -251,7 +251,7 @@ if [ "$(jsonfilter -i "$TMP_TEST_DIR/fmt.json" -e '@.count')" != "2" ]; then
 	cat "$TMP_TEST_DIR/fmt.json"
 	exit 1
 fi
-echo "PASS Test 5: ip_comment format (172.66.194.165#ORD(芝加哥):39ms_109.79MB/s) & top_n"
+echo "PASS Test 5: ip_comment format (104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s) & top_n"
 
 # Test 6: GitHub proxy preset/custom selection & direct proxy env scrubbing
 cat > "$MOCK_UCI_FILE" <<EOF
@@ -366,3 +366,15 @@ if ! grep -qxF -- "-httping" "$ARGS_LOG" || ! grep -qxF -- "NRT,SIN,SJC" "$ARGS_
 	exit 1
 fi
 echo "PASS Test 9: cfst -httping and -cfcolo sanitization"
+
+# Test 10: Log auto-clears when size exceeds CFIP_MAX_LOG_BYTES
+export CFIP_MAX_LOG_BYTES=100
+: > "$CFIP_LOG_FILE"
+cfip_log INFO "OLD_ENTRY_SHOULD_BE_CLEARED_012345678901234567890123456789012345678901234567890123456789"
+cfip_log INFO "NEW_ENTRY_AFTER_ROTATION"
+if grep -q "OLD_ENTRY_SHOULD_BE_CLEARED" "$CFIP_LOG_FILE" || ! grep -q "NEW_ENTRY_AFTER_ROTATION" "$CFIP_LOG_FILE"; then
+	echo "FAIL Test 10: log auto-clear did not trigger on byte threshold"
+	cat "$CFIP_LOG_FILE"
+	exit 1
+fi
+echo "PASS Test 10: log auto-clear on byte limit"
