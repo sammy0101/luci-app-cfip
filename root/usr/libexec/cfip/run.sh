@@ -19,7 +19,7 @@ if ! cfip_acquire_lock; then
 	exit 0
 fi
 
-trap 'cfip_release_lock' EXIT INT TERM
+trap 'cfip_direct_leave; cfip_release_lock' EXIT INT TERM
 
 OUTPUT_FILE="$(cfip_uci_get output_file '/etc/cfip/best_ips.txt')"
 mkdir -p "$(dirname "$OUTPUT_FILE")"
