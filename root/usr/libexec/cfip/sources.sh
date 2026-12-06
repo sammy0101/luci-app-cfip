@@ -45,6 +45,35 @@ cfip_normalize_ip_lines() {
 	}'
 }
 
+cfip_parse_mixed_sources() {
+	local ip_out="$1"
+	local url_out="$2"
+	local bad_out="$3"
+
+	awk -v ip_f="$ip_out" -v url_f="$url_out" -v bad_f="$bad_out" '
+	{
+		gsub(/\r/, "", $0)
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
+		if ($0 == "" || $0 ~ /^#/) next
+		sub(/[[:space:]]+#.*$/, "", $0)
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
+		if ($0 == "") next
+		split($0, parts, /[[:space:],]+/)
+		cand = parts[1]
+		if (cand ~ /^https?:\/\/[^[:space:]]+$/) {
+			print cand >> url_f
+			next
+		}
+		sub(/#.*/, "", cand)
+		if (cand == "") next
+		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/) {
+			print cand >> ip_f
+		} else {
+			print cand >> bad_f
+		}
+	}'
+}
+
 cfip_fetch_official_list() {
 	local url="$1"
 	local fallback_text="$2"
@@ -74,14 +103,18 @@ cfip_fetch_official_list() {
 cfip_collect_sources() {
 	local out_file="$1"
 	local raw_file="${out_file}.raw.$$"
-	local include_v4 include_v6 custom_ips source_urls url tmp_dl
+	local url_file="${out_file}.urls.$$"
+	local bad_file="${out_file}.bad.$$"
+	local include_v4 include_v6 custom_ips legacy_urls url tmp_dl bad_entry
 
 	: > "$raw_file"
+	: > "$url_file"
+	: > "$bad_file"
 
 	include_v4="$(cfip_uci_get include_cf_v4 '1')"
 	include_v6="$(cfip_uci_get include_cf_v6 '0')"
 	custom_ips="$(cfip_uci_get custom_ips '')"
-	source_urls="$(cfip_uci_get_list source_urls)"
+	legacy_urls="$(cfip_uci_get_list source_urls)"
 
 	if [ "$include_v4" = "1" ]; then
 		cfip_fetch_official_list "$CFIP_OFFICIAL_V4_URL" "$CFIP_BUILTIN_V4" "$raw_file" "Cloudflare IPv4"
@@ -92,11 +125,27 @@ cfip_collect_sources() {
 	fi
 
 	if [ -n "$custom_ips" ]; then
-		printf '%s\n' "$custom_ips" >> "$raw_file"
+		printf '%s\n' "$custom_ips" | cfip_parse_mixed_sources "$raw_file" "$url_file" "$bad_file"
 	fi
 
-	if [ -n "$source_urls" ]; then
-		for url in $source_urls; do
+	if [ -n "$legacy_urls" ]; then
+		for url in $legacy_urls; do
+			printf '%s\n' "$url" >> "$url_file"
+		done
+	fi
+
+	if [ -s "$bad_file" ]; then
+		while IFS= read -r bad_entry; do
+			[ -z "$bad_entry" ] && continue
+			cfip_log WARN "Ignored unrecognized source entry: $bad_entry"
+		done < "$bad_file"
+	fi
+
+	if [ -s "$url_file" ]; then
+		local uniq_urls="${out_file}.uurls.$$"
+		awk '!seen[$0]++' "$url_file" > "$uniq_urls"
+		while IFS= read -r url; do
+			[ -z "$url" ] && continue
 			case "$url" in
 				http://*|https://*)
 					tmp_dl="${out_file}.dl.$$"
@@ -113,11 +162,12 @@ cfip_collect_sources() {
 					cfip_log WARN "Ignored invalid source URL scheme: $url"
 					;;
 			esac
-		done
+		done < "$uniq_urls"
+		rm -f "$uniq_urls"
 	fi
 
 	cfip_normalize_ip_lines < "$raw_file" > "$out_file"
-	rm -f "$raw_file"
+	rm -f "$raw_file" "$url_file" "$bad_file"
 
 	local count
 	count="$(wc -l < "$out_file" 2>/dev/null || echo 0)"
