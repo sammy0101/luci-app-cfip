@@ -280,3 +280,40 @@ if grep -q "172.68.13.149" "$TMP_TEST_DIR/mix.txt" || [ "$(wc -l < "$TMP_TEST_DI
 	exit 1
 fi
 echo "PASS Test 7: zero-speed (0.00 MB/s / N/A) filtering"
+
+# Test 8: Official live CIDR fetch & fallback
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+out=""
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+	esac
+	prev="$arg"
+done
+printf '104.16.0.0/13\n172.64.0.0/13\n198.41.128.0/17\n' > "$out"
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+printf 'include_cf_v4=1\ninclude_cf_v6=0\n' > "$MOCK_UCI_FILE"
+LIVE_OUT="$TMP_TEST_DIR/live.txt"
+cfip_collect_sources "$LIVE_OUT"
+if [ "$(wc -l < "$LIVE_OUT" | tr -d ' ')" != "3" ]; then
+	echo "FAIL Test 8a: expected 3 live CIDRs from mocked ips-v4"
+	cat "$LIVE_OUT"
+	exit 1
+fi
+
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+FALLBACK_OUT="$TMP_TEST_DIR/fallback.txt"
+cfip_collect_sources "$FALLBACK_OUT"
+if [ "$(wc -l < "$FALLBACK_OUT" | tr -d ' ')" -lt "10" ]; then
+	echo "FAIL Test 8b: expected fallback to built-in IPv4 CIDRs"
+	cat "$FALLBACK_OUT"
+	exit 1
+fi
+echo "PASS Test 8: official Cloudflare ips-v4 live sync & offline fallback"
