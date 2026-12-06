@@ -294,10 +294,12 @@ return view.extend({
 		o = s.taboption('general', form.Value, 'speed_url', _('下載測速 URL'));
 		o.default = 'https://speed.cloudflare.com/__down?bytes=50000000';
 
-		o = s.taboption('sources', form.Flag, 'include_cf_v4', _('包含內建 Cloudflare 官方 IPv4 段'));
+		o = s.taboption('sources', form.Flag, 'include_cf_v4', _('包含 Cloudflare 官方即時 IPv4 段'),
+			_('優先從官方 https://www.cloudflare.com/ips-v4 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
 		o.default = '1';
 
-		o = s.taboption('sources', form.Flag, 'include_cf_v6', _('包含內建 Cloudflare 官方 IPv6 段'));
+		o = s.taboption('sources', form.Flag, 'include_cf_v6', _('包含 Cloudflare 官方即時 IPv6 段'),
+			_('優先從官方 https://www.cloudflare.com/ips-v6 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
 		o.default = '0';
 
 		o = s.taboption('sources', form.TextValue, 'custom_ips', _('自訂本地 IP / CIDR 源'),
