@@ -8,7 +8,7 @@ export CFIP_LOCK_DIR="${CFIP_LOCK_DIR:-/var/lock/cfip.lock}"
 export CFIP_MAX_LOG_LINES="${CFIP_MAX_LOG_LINES:-300}"
 
 cfip_init_dirs() {
-	mkdir -p "$CFIP_RUN_DIR" "$(dirname "$CFIP_LOG_FILE")" /var/lock
+	mkdir -p "$CFIP_RUN_DIR" "$(dirname "$CFIP_LOG_FILE")" "$(dirname "$CFIP_LOCK_DIR")"
 }
 
 cfip_redact_text() {
