@@ -22,20 +22,19 @@
 
 > 導入公鑰後，未來升級新版 `.apk` 皆可直接在 **LuCI → 系統 → 軟體套件 → 上傳套件** 安裝，不再出現 `UNTRUSTED signature` 錯誤。
 
-#### 1. 在路由器 SSH 執行一鍵導入簽名公鑰（僅需執行一次）
-
-將下方 `<OWNER>/<REPO>` 替換為你的 GitHub 倉庫名稱（若已發佈 Release）：
+#### 1. 在路由器 SSH 執行 `wget` 一鍵導入簽名公鑰（僅需執行一次）
 
 ```sh
-mkdir -p /etc/apk/keys && curl -fsSL "https://github.com/<OWNER>/<REPO>/releases/latest/download/luci-app-cfip.pem" -o /etc/apk/keys/luci-app-cfip.pem && (grep -qxF '/etc/apk/keys/luci-app-cfip.pem' /etc/sysupgrade.conf || echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf) && ls -la /etc/apk/keys/luci-app-cfip.pem
+mkdir -p /etc/apk/keys && wget -O /tmp/luci-app-cfip.pem "https://github.com/sammy0101/luci-app-cfip/releases/latest/download/luci-app-cfip.pem" && grep -q "BEGIN PUBLIC KEY" /tmp/luci-app-cfip.pem && mv /tmp/luci-app-cfip.pem /etc/apk/keys/luci-app-cfip.pem && (grep -qxF '/etc/apk/keys/luci-app-cfip.pem' /etc/sysupgrade.conf || echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf) && ls -la /etc/apk/keys/luci-app-cfip.pem
 ```
 
-*(若透過 Actions Artifact 壓縮包下載，解壓後內含 `luci-app-cfip.pem`，直接將其上傳至路由器 `/etc/apk/keys/luci-app-cfip.pem` 即可。)*
+> 若路由器直連 GitHub 較慢，可於下載網址前加上加速鏡像（例如 `https://ghfast.top/https://github.com/sammy0101/luci-app-cfip/releases/latest/download/luci-app-cfip.pem`）。
+> 若透過 Actions Artifact 壓縮包下載，解壓後內含 `luci-app-cfip.pem`，直接上傳至路由器 `/etc/apk/keys/luci-app-cfip.pem` 即可。
 
 #### 2. LuCI 網頁直接安裝
 
-1. 進入 OpenWrt LuCI：**系統 → 軟體套件 → 上傳套件**。
-2. 選擇下載的 `luci-app-cfip-*.apk` 上傳並安裝。
+1. 前往 [sammy0101/luci-app-cfip Releases](https://github.com/sammy0101/luci-app-cfip/releases) 下載最新 `luci-app-cfip-*.apk`。
+2. 進入 OpenWrt LuCI：**系統 → 軟體套件 → 上傳套件**，選擇 `.apk` 上傳並安裝。
 3. 瀏覽器重新整理（`Ctrl+Shift+R`），即可於 **服務 → CF IP 優選** 開啟介面。
 
 ---
@@ -62,7 +61,7 @@ apk del luci-app-cfip
    ```sh
    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out cfip-private.pem
    ```
-2. 開啟 GitHub 倉庫 **Settings → Secrets and variables → Actions → New repository secret**。
+2. 開啟 [sammy0101/luci-app-cfip Secrets 設定](https://github.com/sammy0101/luci-app-cfip/settings/secrets/actions) → **New repository secret**。
 3. Name 填入 `APK_SIGN_KEY`，Secret 貼上 `cfip-private.pem` 完整內容（包含 `-----BEGIN PRIVATE KEY-----` 與 `-----END PRIVATE KEY-----`）。
 4. 刪除本地 `cfip-private.pem` 或妥善離線保存；之後每次跑 Workflow 都會自動以該私鑰簽章並附上對應的 `luci-app-cfip.pem`。
 
