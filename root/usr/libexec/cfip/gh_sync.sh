@@ -70,6 +70,7 @@ cfip_sync_github() {
 		return 1
 	fi
 
+	# shellcheck disable=SC1091
 	. /usr/share/libubox/jshn.sh
 	json_init
 	json_add_string "message" "$commit_msg"
