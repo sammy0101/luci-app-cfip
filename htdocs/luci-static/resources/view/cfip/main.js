@@ -433,6 +433,10 @@ return view.extend({
 		o.datatype = 'range(1,200)';
 		o.default = '10';
 
+		o = s.taboption('general', form.Flag, 'auto_expand_24', _('不足數量時自動展開命中 /24 子網重測'),
+			_('強烈建議開啟：若第一輪找到的可用 IP 少於目標數量，自動將命中的 /24 網段全量 254 個 IP 展開複測補滿。'));
+		o.default = '1';
+
 		o = s.taboption('general', form.ListValue, 'output_format', _('本地與上傳清單格式'));
 		o.value('ip_only', _('純 IP（每行一個）'));
 		o.value('ip_comment', _('IP#節點(城市):延遲 | 速度（如 104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s）'));
