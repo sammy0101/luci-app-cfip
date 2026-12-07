@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Mon Dec  7 13:11:12 UTC 2026
+Generated on: Mon Dec  7 13:44:30 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -714,7 +714,8 @@ cfip_probe_curl() {
 		fi
 
 		local metrics ttfb_s speed_bps lat_ms speed_mbs
-		metrics="$("$curl_cmd" "$@" "$speed_url" 2>/dev/null || echo '000 9.999 0')"
+		metrics="$("$curl_cmd" "$@" "$speed_url" 2>/dev/null || true)"
+		[ -z "$metrics" ] && metrics="000 9.999 0"
 
 		local code ray_colo parsed_colo
 		code="$(printf '%s' "$metrics" | awk '{print $1}')"
@@ -825,7 +826,7 @@ cfip_verify_domain_csv() {
 			*:*) resolve_ip="[$ip]" ;;
 		esac
 
-		set -- -sS -o /dev/null --connect-timeout 3 --max-time 5 \
+		set -- -sS -o /dev/null --connect-timeout 2 --max-time 3 \
 			--resolve "${v_host}:${v_port}:${resolve_ip}" \
 			-w '%{http_code}'
 		if [ "$verify_ws" = "1" ]; then
@@ -843,7 +844,9 @@ cfip_verify_domain_csv() {
 		fi
 
 		checked=$((checked + 1))
-		code="$("$curl_cmd" "$@" "$verify_url" 2>/dev/null || echo '000')"
+		code="$("$curl_cmd" "$@" "$verify_url" 2>/dev/null || true)"
+		code="$(printf '%s' "$code" | tr -cd '0-9' | cut -c1-3)"
+		[ -z "$code" ] && code="000"
 
 		case "$code" in
 			101|2*|3*|400|404|405|426)
