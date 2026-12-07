@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Mon Dec  7 14:03:08 UTC 2026
+Generated on: Mon Dec  7 14:03:34 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2240,6 +2240,35 @@ if grep -q "1.1.1.1" "$DOM_CSV" || ! grep -q "1.0.0.1" "$DOM_CSV" || ! grep -q "
 	exit 1
 fi
 echo "PASS Test 11: custom domain WebSocket 403 filtering (including 101 + curl timeout 28)"
+
+# Test 12: /24 subnet expansion & CSV deduplicated merge
+EXP_IN="$TMP_TEST_DIR/exp_in.csv"
+cat > "$EXP_IN" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+103.31.4.213,4,4,0.00%,217.17,12.51,ORD
+103.31.4.99,4,4,0.00%,220.00,10.00,ORD
+EOF
+EXP_OUT="$TMP_TEST_DIR/exp_ips.txt"
+cfip_expand_subnets_24 "$EXP_IN" "$EXP_OUT" 8
+if [ "$(wc -l < "$EXP_OUT" | tr -d ' ')" != "254" ]; then
+	echo "FAIL Test 12a: expected 254 expanded IPs for single /24, got $(wc -l < "$EXP_OUT")"
+	exit 1
+fi
+
+EXTRA_CSV="$TMP_TEST_DIR/extra.csv"
+cat > "$EXTRA_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+103.31.4.213,4,4,0.00%,215.00,13.00,ORD
+103.31.4.12,4,4,0.00%,210.00,15.00,ORD
+EOF
+MERGED_CSV="$TMP_TEST_DIR/merged.csv"
+cfip_merge_csv "$EXP_IN" "$EXTRA_CSV" "$MERGED_CSV"
+if [ "$(wc -l < "$MERGED_CSV" | tr -d ' ')" != "4" ]; then
+	echo "FAIL Test 12b: expected header + 3 unique rows in merged CSV"
+	cat "$MERGED_CSV"
+	exit 1
+fi
+echo "PASS Test 12: /24 subnet expansion & deduplicated CSV merge"
 
 ````
 
