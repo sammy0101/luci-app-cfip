@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Mon Dec  7 14:02:11 UTC 2026
+Generated on: Mon Dec  7 14:02:40 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -870,6 +870,68 @@ cfip_verify_domain_csv() {
 	[ "$kept" -gt 0 ]
 }
 
+cfip_count_csv_rows() {
+	local csv_file="$1"
+	local filter_zero="${2:-1}"
+	[ -s "$csv_file" ] || { echo 0; return 0; }
+	awk -F',' -v fz="$filter_zero" '
+	NR == 1 { next }
+	{
+		gsub(/\r/, "", $0)
+		ip = $1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
+		if (ip == "") next
+		spd = $6; gsub(/^[[:space:]]+|[[:space:]]+$/, "", spd)
+		if (fz == "1" && (spd + 0) <= 0) next
+		c++
+	}
+	END { print c + 0 }' "$csv_file"
+}
+
+cfip_expand_subnets_24() {
+	local csv_file="$1"
+	local out_file="$2"
+	local max_nets="${3:-8}"
+
+	awk -F',' -v max_n="$max_nets" '
+	NR == 1 { next }
+	{
+		gsub(/\r/, "", $0)
+		ip = $1
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
+		if (ip ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/) {
+			split(ip, o, ".")
+			net = o[1] "." o[2] "." o[3]
+			if (!(net in seen_net)) {
+				if (net_cnt >= max_n) next
+				seen_net[net] = 1
+				net_cnt++
+				for (h = 1; h <= 254; h++) {
+					print net "." h
+				}
+			}
+		}
+	}' "$csv_file" > "$out_file"
+	[ -s "$out_file" ]
+}
+
+cfip_merge_csv() {
+	local primary_csv="$1"
+	local extra_csv="$2"
+	local out_csv="$3"
+
+	awk -F',' '
+	FNR == 1 && NR == 1 { print; next }
+	FNR == 1 { next }
+	{
+		gsub(/\r/, "", $0)
+		ip = $1
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
+		if (ip == "" || (ip in seen)) next
+		seen[ip] = 1
+		print
+	}' "$primary_csv" "$extra_csv" > "$out_csv"
+}
+
 cfip_format_results() {
 	local raw_csv="$1"
 	local top_n="$2"
@@ -997,7 +1059,7 @@ cfip_run_probe() {
 	local out_json="$3"
 
 	local probe_mode cfst_bin threads min_latency max_latency min_speed filter_zero speed_url top_n out_format
-	local direct_connect direct_nft wan_dev httping cfcolo verify_domain verify_ws has_verify
+	local direct_connect direct_nft wan_dev httping cfcolo verify_domain verify_ws auto_expand has_verify
 	probe_mode="$(cfip_uci_get probe_mode 'auto')"
 	cfst_bin="$(cfip_uci_get cfst_bin '/usr/bin/cfst')"
 	threads="$(cfip_uci_get threads '200')"
@@ -1014,6 +1076,7 @@ cfip_run_probe() {
 	cfcolo="$(cfip_uci_get cfcolo '')"
 	verify_domain="$(cfip_uci_get verify_domain '')"
 	verify_ws="$(cfip_uci_get verify_ws '1')"
+	auto_expand="$(cfip_uci_get auto_expand_24 '1')"
 	wan_dev=""
 	has_verify=0
 	[ -n "$verify_domain" ] && has_verify=1
@@ -1025,11 +1088,12 @@ cfip_run_probe() {
 	fi
 
 	local raw_csv="${CFIP_RUN_DIR}/probe_raw.$$.csv"
-	local ok=1
+	local ok=1 used_cfst=0
 
 	case "$probe_mode" in
 		cfst)
 			if [ -x "$cfst_bin" ]; then
+				used_cfst=1
 				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" && ok=0
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
@@ -1041,6 +1105,7 @@ cfip_run_probe() {
 			;;
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
+				used_cfst=1
 				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" && ok=0
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
@@ -1053,6 +1118,29 @@ cfip_run_probe() {
 		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero"; then
 			cfip_log ERROR "All candidates rejected by custom domain verification ($verify_domain)"
 			ok=1
+		fi
+	fi
+
+	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$auto_expand" = "1" ]; then
+		local pass1_cnt
+		pass1_cnt="$(cfip_count_csv_rows "$raw_csv" "$filter_zero")"
+		if [ "$pass1_cnt" -gt 0 ] && [ "$pass1_cnt" -lt "$top_n" ]; then
+			local expand_src="${CFIP_RUN_DIR}/expand24.$$.txt"
+			local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
+			local merged_csv="${CFIP_RUN_DIR}/probe_merged.$$.csv"
+			local need_n=$((top_n - pass1_cnt))
+
+			if cfip_expand_subnets_24 "$raw_csv" "$expand_src" 8; then
+				cfip_log INFO "Only $pass1_cnt/$top_n IPs found; expanding matched /24 subnets ($(wc -l < "$expand_src") IPs) for Pass 2"
+				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$need_n" "$httping" "$cfcolo" "$has_verify"; then
+					if [ "$has_verify" = "1" ]; then
+						cfip_verify_domain_csv "$raw_csv2" "$verify_domain" "$verify_ws" "$need_n" "$direct_connect" "$wan_dev" "$filter_zero" || true
+					fi
+					cfip_merge_csv "$raw_csv" "$raw_csv2" "$merged_csv"
+					mv "$merged_csv" "$raw_csv"
+				fi
+			fi
+			rm -f "$expand_src" "$raw_csv2" "$merged_csv"
 		fi
 	fi
 
