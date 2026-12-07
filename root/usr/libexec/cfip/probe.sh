@@ -91,11 +91,11 @@ cfip_probe_cfst() {
 	fi
 
 	if [ "$has_verify" = "1" ]; then
-		test_dn=$((top_n + 15))
-		[ "$test_dn" -lt 25 ] && test_dn=25
+		test_dn=$((top_n + 25))
+		[ "$test_dn" -lt 35 ] && test_dn=35
 	else
-		test_dn=$((top_n + 5))
-		[ "$test_dn" -lt 15 ] && test_dn=15
+		test_dn=$((top_n + 10))
+		[ "$test_dn" -lt 20 ] && test_dn=20
 	fi
 
 	set -- -f "$source_file" -n "$threads" -tl "$max_latency" -dn "$test_dn" -url "$speed_url" -o "$raw_csv"
@@ -204,7 +204,7 @@ cfip_probe_curl() {
 
 	printf 'IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區\n' > "$raw_csv"
 	if [ -s "$tmp_unsorted" ]; then
-		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$((top_n + 15))" >> "$raw_csv"
+		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$((top_n + 25))" >> "$raw_csv"
 	fi
 
 	rm -f "$sample_file" "$tmp_unsorted" "$hdr_tmp" "${CFIP_RUN_DIR}/cfip_curl"
@@ -273,10 +273,6 @@ cfip_verify_domain_csv() {
 			continue
 		fi
 
-		if [ "$kept" -ge "$top_n" ]; then
-			break
-		fi
-
 		resolve_ip="$ip"
 		case "$ip" in
 			*:*) resolve_ip="[$ip]" ;;
@@ -342,7 +338,7 @@ cfip_count_csv_rows() {
 cfip_expand_subnets_24() {
 	local csv_file="$1"
 	local out_file="$2"
-	local max_nets="${3:-8}"
+	local max_nets="${3:-16}"
 
 	awk -F',' -v max_n="$max_nets" '
 	NR == 1 { next }
@@ -392,8 +388,34 @@ cfip_format_results() {
 	local out_json="$5"
 	local filter_zero="${6:-1}"
 	local clean_rows="${raw_csv}.rows.$$"
+	local sorted_pipe="${raw_csv}.sorted.$$"
 
-	awk -F',' -v max_n="$top_n" -v fz="$filter_zero" '
+	awk -F',' -v fz="$filter_zero" '
+	NR == 1 { next }
+	{
+		gsub(/\r/, "", $0)
+		ip = $1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
+		if (ip == "" || (ip !~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/ && ip !~ /^[0-9A-Fa-f:]+$/)) next
+		loss = $4; gsub(/^[[:space:]]+|[[:space:]]+$/, "", loss)
+		lat = $5; gsub(/^[[:space:]]+|[[:space:]]+$/, "", lat)
+		spd = $6; gsub(/^[[:space:]]+|[[:space:]]+$/, "", spd)
+		colo = $7; gsub(/^[[:space:]]+|[[:space:]]+$/, "", colo)
+		if ((spd + 0) > 0) nonzero++
+		total++
+		r_ip[total] = ip
+		r_loss[total] = loss
+		r_lat[total] = lat
+		r_spd[total] = spd
+		r_colo[total] = colo
+	}
+	END {
+		for (i = 1; i <= total; i++) {
+			if (fz == "1" && nonzero > 0 && (r_spd[i] + 0) <= 0) continue
+			printf "%s|%s|%.2f|%.2f|%s\n", r_ip[i], r_loss[i], r_lat[i] + 0, r_spd[i] + 0, r_colo[i]
+		}
+	}' "$raw_csv" | sort -t'|' -k4,4nr -k3,3n > "$sorted_pipe"
+
+	awk -F'|' -v max_n="$top_n" '
 	BEGIN {
 		city["HKG"]="香港"; city["TPE"]="台北"; city["KHH"]="高雄"; city["MFM"]="澳門"
 		city["NRT"]="東京"; city["KIX"]="大阪"; city["FUK"]="福岡"; city["OKA"]="沖繩"
@@ -414,42 +436,20 @@ cfip_format_results() {
 		city["BNE"]="布里斯本"; city["PER"]="伯斯"; city["AKL"]="奧克蘭"; city["GRU"]="聖保羅"
 		city["JNB"]="約翰尼斯堡"
 	}
-	NR == 1 { next }
 	{
-		gsub(/\r/, "", $0)
-		ip = $1
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
-		if (ip == "") next
-		if (ip !~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/ && ip !~ /^[0-9A-Fa-f:]+$/) next
-		loss = $4; lat = $5; spd = $6; colo = $7
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", loss)
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", lat)
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", spd)
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", colo)
+		ip = $1; loss = $2; lat = $3; spd = $4; colo = $5
 		colo_up = toupper(colo)
 		if (colo_up != "" && colo_up != "N/A" && colo_up != "CURL") {
 			colo_fmt = (colo_up in city) ? (colo_up "(" city[colo_up] ")") : colo_up
 		} else {
 			colo_fmt = colo
 		}
-		total++
-		r_ip[total] = ip
-		r_loss[total] = loss
-		r_lat[total] = lat
-		r_spd[total] = spd
-		r_colo[total] = colo_fmt
-		if ((spd + 0) > 0) nonzero++
-	}
-	END {
-		out_cnt = 0
-		for (i = 1; i <= total; i++) {
-			if (fz == "1" && nonzero > 0 && (r_spd[i] + 0) <= 0) continue
-			out_cnt++
-			if (out_cnt <= max_n) {
-				printf "%d|%s|%s|%s|%s|%s\n", out_cnt, r_ip[i], r_loss[i], r_lat[i], r_spd[i], r_colo[i]
-			}
+		count++
+		if (count <= max_n) {
+			printf "%d|%s|%s|%s|%s|%s\n", count, ip, loss, lat, spd, colo_fmt
 		}
-	}' "$raw_csv" > "$clean_rows"
+	}' "$sorted_pipe" > "$clean_rows"
+	rm -f "$sorted_pipe"
 
 	local valid_count
 	valid_count="$(wc -l < "$clean_rows" 2>/dev/null || echo 0)"
@@ -573,23 +573,26 @@ cfip_run_probe() {
 		fi
 	fi
 
+	# Pass 2: Always expand ALL discovered /24 subnets to uncover all hidden high-speed IPs
 	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$auto_expand" = "1" ]; then
 		local pass1_cnt
 		pass1_cnt="$(cfip_count_csv_rows "$raw_csv" "$filter_zero")"
-		if [ "$pass1_cnt" -gt 0 ] && [ "$pass1_cnt" -lt "$top_n" ]; then
+		if [ "$pass1_cnt" -gt 0 ]; then
 			local expand_src="${CFIP_RUN_DIR}/expand24.$$.txt"
 			local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
 			local merged_csv="${CFIP_RUN_DIR}/probe_merged.$$.csv"
-			local need_n=$((top_n - pass1_cnt))
 
-			if cfip_expand_subnets_24 "$raw_csv" "$expand_src" 8; then
-				cfip_log INFO "Only $pass1_cnt/$top_n IPs found; expanding matched /24 subnets ($(wc -l < "$expand_src") IPs) for Pass 2"
-				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$need_n" "$httping" "$cfcolo" "$has_verify"; then
+			if cfip_expand_subnets_24 "$raw_csv" "$expand_src" 16; then
+				local exp_total
+				exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
+				cfip_log INFO "Pass 1 matched subnets; expanding all discovered /24 subnets ($exp_total IPs) for Pass 2 deep scan"
+				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify"; then
 					if [ "$has_verify" = "1" ]; then
-						cfip_verify_domain_csv "$raw_csv2" "$verify_domain" "$verify_ws" "$need_n" "$direct_connect" "$wan_dev" "$filter_zero" || true
+						cfip_verify_domain_csv "$raw_csv2" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero" || true
 					fi
 					cfip_merge_csv "$raw_csv" "$raw_csv2" "$merged_csv"
 					mv "$merged_csv" "$raw_csv"
+					cfip_log INFO "Combined Pass 1 & Pass 2 candidate pool successfully"
 				fi
 			fi
 			rm -f "$expand_src" "$raw_csv2" "$merged_csv"
