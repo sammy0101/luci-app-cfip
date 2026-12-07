@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Mon Dec  7 15:08:12 UTC 2026
+Generated on: Mon Dec  7 15:08:37 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -3142,8 +3142,8 @@ return view.extend({
 		o.datatype = 'range(1,200)';
 		o.default = '10';
 
-		o = s.taboption('general', form.Flag, 'auto_expand_24', _('不足數量時自動展開命中 /24 子網重測'),
-			_('強烈建議開啟：若第一輪找到的可用 IP 少於目標數量，自動將命中的 /24 網段全量 254 個 IP 展開複測補滿。'));
+		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（依下載速度降序）'),
+			_('強烈建議開啟：第一輪只要命中可用網段，自動展開該 /24 全量 254 個 IP 深度複測，並嚴格依下載速度由高到低排序輸出。'));
 		o.default = '1';
 
 		o = s.taboption('general', form.ListValue, 'output_format', _('本地與上傳清單格式'));
@@ -3159,10 +3159,9 @@ return view.extend({
 		o.datatype = 'uinteger';
 		o.default = '1';
 
-		o = s.taboption('general', form.Value, 'max_latency', _('最大平均延遲上限 (ms)'),
-			_('若要包含美西 / 芝加哥等較遠機房（160–250ms），可設為 280 或 300。'));
+		o = s.taboption('general', form.Value, 'max_latency', _('最大平均延遲上限 (ms)'));
 		o.datatype = 'uinteger';
-		o.default = '250';
+		o.default = '400';
 
 		o = s.taboption('general', form.Value, 'min_speed', _('最低下載速度下限 (MB/s，0 表示不限)'));
 		o.default = '0';
@@ -3237,7 +3236,7 @@ return view.extend({
 		renderResultsRows(tbody, resultsData);
 
 		var resultsSection = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('最新優選 IP 清單')),
+			E('h3', {}, _('最新優選 IP 清單（依下載速度由高到低排序）')),
 			E('table', { 'class': 'table' }, [
 				E('thead', {}, [
 					E('tr', { 'class': 'tr table-titles' }, [
