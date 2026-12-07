@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Mon Dec  7 13:10:15 UTC 2026
+Generated on: Mon Dec  7 13:10:45 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2939,6 +2939,14 @@ return view.extend({
 				helpBtn
 			]);
 		};
+
+		o = s.taboption('general', form.Value, 'verify_domain', _('自訂驗證網域 / URL（過濾 403 不可用 IP）'),
+			_('填入你自己的網域或 WebSocket 端點（如 https://your.domain.com/ws）。測速後會以真實 TLS SNI 實測，自動剔除回傳 403 的 IP。'));
+		o.placeholder = 'https://your.domain.com/ws';
+
+		o = s.taboption('general', form.Flag, 'verify_ws', _('驗證時模擬 WebSocket Upgrade 握手'),
+			_('建議開啟：發送 HTTP/1.1 Upgrade: websocket 標頭實測你的網域，專治測速正常但 WS 升級 403 的 IP。'));
+		o.default = '1';
 
 		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
 		o.datatype = 'range(1,200)';
