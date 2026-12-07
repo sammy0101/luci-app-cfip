@@ -379,7 +379,7 @@ if grep -q "OLD_ENTRY_SHOULD_BE_CLEARED" "$CFIP_LOG_FILE" || ! grep -q "NEW_ENTR
 fi
 echo "PASS Test 10: log auto-clear on byte limit"
 
-# Test 11: Custom domain & WebSocket 403 filtering rejects 403 and keeps 101/200
+# Test 11: Custom domain & WebSocket 403 filtering rejects 403 and keeps 101 (even with exit 28 WS timeout) & 200
 cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
 #!/bin/sh
 resolve=""
@@ -391,9 +391,9 @@ for arg in "$@"; do
 	prev="$arg"
 done
 case "$resolve" in
-	*:1.1.1.1) printf '403' ;;
-	*:1.0.0.1) printf '101' ;;
-	*) printf '200' ;;
+	*:1.1.1.1) printf '403'; exit 0 ;;
+	*:1.0.0.1) printf '101'; exit 28 ;;
+	*) printf '200'; exit 0 ;;
 esac
 EOF
 chmod +x "$TMP_TEST_DIR/bin/curl"
@@ -410,8 +410,8 @@ if ! cfip_verify_domain_csv "$DOM_CSV" "https://ws.example.com/ws" 1 2 0 "" 1; t
 	exit 1
 fi
 if grep -q "1.1.1.1" "$DOM_CSV" || ! grep -q "1.0.0.1" "$DOM_CSV" || ! grep -q "104.16.1.1" "$DOM_CSV"; then
-	echo "FAIL Test 11: expected 1.1.1.1 (403) rejected and 1.0.0.1/104.16.1.1 kept"
+	echo "FAIL Test 11: expected 1.1.1.1 (403) rejected and 1.0.0.1 (101+exit28)/104.16.1.1 kept"
 	cat "$DOM_CSV"
 	exit 1
 fi
-echo "PASS Test 11: custom domain WebSocket 403 filtering"
+echo "PASS Test 11: custom domain WebSocket 403 filtering (including 101 + curl timeout 28)"
