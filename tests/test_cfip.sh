@@ -378,3 +378,40 @@ if grep -q "OLD_ENTRY_SHOULD_BE_CLEARED" "$CFIP_LOG_FILE" || ! grep -q "NEW_ENTR
 	exit 1
 fi
 echo "PASS Test 10: log auto-clear on byte limit"
+
+# Test 11: Custom domain & WebSocket 403 filtering rejects 403 and keeps 101/200
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+resolve=""
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		--resolve) resolve="$arg" ;;
+	esac
+	prev="$arg"
+done
+case "$resolve" in
+	*:1.1.1.1) printf '403' ;;
+	*:1.0.0.1) printf '101' ;;
+	*) printf '200' ;;
+esac
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+
+DOM_CSV="$TMP_TEST_DIR/dom.csv"
+cat > "$DOM_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+1.1.1.1,4,4,0.00%,20.0,90.00,HKG
+1.0.0.1,4,4,0.00%,35.0,80.00,NRT
+104.16.1.1,4,4,0.00%,45.0,70.00,SJC
+EOF
+if ! cfip_verify_domain_csv "$DOM_CSV" "https://ws.example.com/ws" 1 2 0 "" 1; then
+	echo "FAIL Test 11: cfip_verify_domain_csv returned non-zero"
+	exit 1
+fi
+if grep -q "1.1.1.1" "$DOM_CSV" || ! grep -q "1.0.0.1" "$DOM_CSV" || ! grep -q "104.16.1.1" "$DOM_CSV"; then
+	echo "FAIL Test 11: expected 1.1.1.1 (403) rejected and 1.0.0.1/104.16.1.1 kept"
+	cat "$DOM_CSV"
+	exit 1
+fi
+echo "PASS Test 11: custom domain WebSocket 403 filtering"
