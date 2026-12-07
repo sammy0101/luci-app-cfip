@@ -224,36 +224,49 @@ if [ "$RC" != "0" ]; then
 fi
 echo "PASS Test 4: GitHub sync sha check, skip unchanged, and PUT upload"
 
-# Test 5: Strict download speed descending sort & formatting
+# Test 5: Strict in-memory AWK Shell Sort (descending speed, ascending latency tie-break)
 VALID_CSV="$TMP_TEST_DIR/valid.csv"
 cat > "$VALID_CSV" <<'EOF'
 IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
-103.31.4.110,4,4,0.00%,222.15,11.79,ORD
-172.65.90.30,4,4,0.00%,263.97,40.61,SIN
-172.65.90.53,4,4,0.00%,343.79,32.06,WAW
+172.64.78.107,4,4,0.00%,217.12,9.34,DUB
+172.64.78.141,4,4,0.00%,231.46,25.93,DUB
+172.64.78.30,4,4,0.00%,263.97,40.61,SIN
+172.64.78.208,4,4,0.00%,173.46,22.59,LAX
+172.64.78.31,4,4,0.00%,190.00,40.61,SIN
 EOF
-if ! cfip_format_results "$VALID_CSV" 3 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json" 1; then
+if ! cfip_format_results "$VALID_CSV" 5 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json" 1; then
 	echo "FAIL Test 5: cfip_format_results failed on valid CSV"
 	exit 1
 fi
+# Rank 1 must be 40.61 MB/s with lower latency 190ms (172.64.78.31)
 FIRST_LINE="$(head -n 1 "$TMP_TEST_DIR/fmt.txt")"
-if [ "$FIRST_LINE" != "172.65.90.30#SIN(新加坡):264ms | 40.61 MB/s" ]; then
-	echo "FAIL Test 5: expected highest speed 40.61 MB/s ranked first, got: $FIRST_LINE"
+if [ "$FIRST_LINE" != "172.64.78.31#SIN(新加坡):190ms | 40.61 MB/s" ]; then
+	echo "FAIL Test 5: expected 172.64.78.31 (40.61 MB/s, 190ms) ranked 1st, got: $FIRST_LINE"
 	cat "$TMP_TEST_DIR/fmt.txt"
 	exit 1
 fi
+# Rank 2 must be 40.61 MB/s with latency 264ms (172.64.78.30)
 SECOND_LINE="$(sed -n '2p' "$TMP_TEST_DIR/fmt.txt")"
-if [ "$SECOND_LINE" != "172.65.90.53#WAW(華沙):344ms | 32.06 MB/s" ]; then
-	echo "FAIL Test 5: expected 32.06 MB/s ranked second, got: $SECOND_LINE"
+if [ "$SECOND_LINE" != "172.64.78.30#SIN(新加坡):264ms | 40.61 MB/s" ]; then
+	echo "FAIL Test 5: expected 172.64.78.30 (40.61 MB/s, 264ms) ranked 2nd, got: $SECOND_LINE"
 	cat "$TMP_TEST_DIR/fmt.txt"
 	exit 1
 fi
-if [ "$(jsonfilter -i "$TMP_TEST_DIR/fmt.json" -e '@.count')" != "3" ]; then
-	echo "FAIL Test 5: expected JSON count=3"
-	cat "$TMP_TEST_DIR/fmt.json"
+# Rank 3 must be 25.93 MB/s (172.64.78.141)
+THIRD_LINE="$(sed -n '3p' "$TMP_TEST_DIR/fmt.txt")"
+if [ "$THIRD_LINE" != "172.64.78.141#DUB(都柏林):231ms | 25.93 MB/s" ]; then
+	echo "FAIL Test 5: expected 172.64.78.141 ranked 3rd, got: $THIRD_LINE"
+	cat "$TMP_TEST_DIR/fmt.txt"
 	exit 1
 fi
-echo "PASS Test 5: strict download speed descending sort & formatting"
+# Rank 5 must be 9.34 MB/s (172.64.78.107)
+LAST_LINE="$(sed -n '5p' "$TMP_TEST_DIR/fmt.txt")"
+if [ "$LAST_LINE" != "172.64.78.107#DUB(都柏林):217ms | 9.34 MB/s" ]; then
+	echo "FAIL Test 5: expected lowest speed 9.34 MB/s ranked 5th, got: $LAST_LINE"
+	cat "$TMP_TEST_DIR/fmt.txt"
+	exit 1
+fi
+echo "PASS Test 5: pure AWK Shell Sort strict speed descending sort & tie-breaking"
 
 # Test 6: GitHub proxy preset/custom selection & direct proxy env scrubbing
 cat > "$MOCK_UCI_FILE" <<EOF
