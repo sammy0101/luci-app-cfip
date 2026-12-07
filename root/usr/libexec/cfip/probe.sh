@@ -82,6 +82,7 @@ cfip_probe_cfst() {
 	local top_n="$9"
 	local httping="${10:-0}"
 	local cfcolo="${11:-}"
+	local has_verify="${12:-0}"
 	local test_dn
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
@@ -89,9 +90,12 @@ cfip_probe_cfst() {
 		httping="1"
 	fi
 
-	test_dn=$((top_n + 5))
-	if [ "$test_dn" -lt 15 ]; then
-		test_dn=15
+	if [ "$has_verify" = "1" ]; then
+		test_dn=$((top_n + 15))
+		[ "$test_dn" -lt 25 ] && test_dn=25
+	else
+		test_dn=$((top_n + 5))
+		[ "$test_dn" -lt 15 ] && test_dn=15
 	fi
 
 	set -- -f "$source_file" -n "$threads" -tl "$max_latency" -dn "$test_dn" -url "$speed_url" -o "$raw_csv"
@@ -199,11 +203,120 @@ cfip_probe_curl() {
 
 	printf 'IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區\n' > "$raw_csv"
 	if [ -s "$tmp_unsorted" ]; then
-		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$((top_n + 5))" >> "$raw_csv"
+		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$((top_n + 15))" >> "$raw_csv"
 	fi
 
 	rm -f "$sample_file" "$tmp_unsorted" "$hdr_tmp" "${CFIP_RUN_DIR}/cfip_curl"
 	[ -s "$raw_csv" ]
+}
+
+cfip_verify_domain_csv() {
+	local raw_csv="$1"
+	local verify_url="$2"
+	local verify_ws="${3:-1}"
+	local top_n="${4:-10}"
+	local direct_connect="${5:-1}"
+	local wan_dev="${6:-}"
+	local filter_zero="${7:-1}"
+
+	verify_url="$(printf '%s' "$verify_url" | awk '{ gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print }')"
+	[ -z "$verify_url" ] && return 0
+
+	case "$verify_url" in
+		http://*|https://*) ;;
+		*) verify_url="https://${verify_url}" ;;
+	esac
+
+	local v_hostport v_host v_port
+	v_hostport="$(printf '%s' "$verify_url" | awk -F/ '{print $3}')"
+	v_host="${v_hostport%%:*}"
+	if [ "$v_hostport" != "$v_host" ]; then
+		v_port="${v_hostport#*:}"
+	else
+		case "$verify_url" in
+			http://*) v_port="80" ;;
+			*) v_port="443" ;;
+		esac
+	fi
+
+	if [ -z "$v_host" ]; then
+		cfip_log WARN "Invalid verify_domain URL ($verify_url); skipping domain verification"
+		return 0
+	fi
+
+	local curl_cmd="curl"
+	local real_curl
+	real_curl="$(command -v curl 2>/dev/null || true)"
+	if [ "$direct_connect" = "1" ] && [ -n "$real_curl" ] && ln -sf "$real_curl" "${CFIP_RUN_DIR}/cfip_curl" 2>/dev/null; then
+		curl_cmd="${CFIP_RUN_DIR}/cfip_curl"
+	fi
+
+	local out_csv="${raw_csv}.verified.$$"
+	local line_no=0 kept=0 checked=0 rejected=0
+	local line ip spd resolve_ip code
+
+	cfip_log INFO "Verifying candidates against custom domain: $verify_url (ws_upgrade=$verify_ws)"
+
+	while IFS= read -r line; do
+		line_no=$((line_no + 1))
+		if [ "$line_no" -eq 1 ]; then
+			printf '%s\n' "$line" > "$out_csv"
+			continue
+		fi
+
+		ip="$(printf '%s' "$line" | awk -F',' '{gsub(/\r|^[[:space:]]+|[[:space:]]+$/,"",$1); print $1}')"
+		spd="$(printf '%s' "$line" | awk -F',' '{gsub(/\r|^[[:space:]]+|[[:space:]]+$/,"",$6); print $6}')"
+		[ -z "$ip" ] && continue
+
+		if [ "$filter_zero" = "1" ] && awk -v s="$spd" 'BEGIN{exit ((s+0) <= 0) ? 0 : 1}'; then
+			continue
+		fi
+
+		if [ "$kept" -ge "$top_n" ]; then
+			break
+		fi
+
+		resolve_ip="$ip"
+		case "$ip" in
+			*:*) resolve_ip="[$ip]" ;;
+		esac
+
+		set -- -sS -o /dev/null --connect-timeout 3 --max-time 5 \
+			--resolve "${v_host}:${v_port}:${resolve_ip}" \
+			-w '%{http_code}'
+		if [ "$verify_ws" = "1" ]; then
+			set -- "$@" --http1.1 \
+				-H "Connection: Upgrade" \
+				-H "Upgrade: websocket" \
+				-H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+				-H "Sec-WebSocket-Version: 13"
+		fi
+		if [ "$direct_connect" = "1" ]; then
+			set -- "$@" --noproxy '*'
+			if [ -n "$wan_dev" ]; then
+				set -- "$@" --interface "$wan_dev"
+			fi
+		fi
+
+		checked=$((checked + 1))
+		code="$("$curl_cmd" "$@" "$verify_url" 2>/dev/null || echo '000')"
+
+		case "$code" in
+			101|2*|3*|400|404|405|426)
+				printf '%s\n' "$line" >> "$out_csv"
+				kept=$((kept + 1))
+				;;
+			*)
+				rejected=$((rejected + 1))
+				cfip_log WARN "Rejected $ip during domain/WS check (HTTP $code on $verify_url)"
+				;;
+		esac
+	done < "$raw_csv"
+
+	rm -f "${CFIP_RUN_DIR}/cfip_curl"
+	mv "$out_csv" "$raw_csv"
+	cfip_log INFO "Domain verification complete: checked=$checked, passed=$kept, rejected=$rejected"
+	[ "$kept" -gt 0 ]
 }
 
 cfip_format_results() {
@@ -333,7 +446,7 @@ cfip_run_probe() {
 	local out_json="$3"
 
 	local probe_mode cfst_bin threads min_latency max_latency min_speed filter_zero speed_url top_n out_format
-	local direct_connect direct_nft wan_dev httping cfcolo
+	local direct_connect direct_nft wan_dev httping cfcolo verify_domain verify_ws has_verify
 	probe_mode="$(cfip_uci_get probe_mode 'auto')"
 	cfst_bin="$(cfip_uci_get cfst_bin '/usr/bin/cfst')"
 	threads="$(cfip_uci_get threads '200')"
@@ -348,7 +461,11 @@ cfip_run_probe() {
 	direct_nft="$(cfip_uci_get direct_nft_bypass '1')"
 	httping="$(cfip_uci_get httping '0')"
 	cfcolo="$(cfip_uci_get cfcolo '')"
+	verify_domain="$(cfip_uci_get verify_domain '')"
+	verify_ws="$(cfip_uci_get verify_ws '1')"
 	wan_dev=""
+	has_verify=0
+	[ -n "$verify_domain" ] && has_verify=1
 
 	if [ "$direct_connect" = "1" ]; then
 		wan_dev="$(cfip_detect_wan_dev)"
@@ -362,7 +479,7 @@ cfip_run_probe() {
 	case "$probe_mode" in
 		cfst)
 			if [ -x "$cfst_bin" ]; then
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" && ok=0
+				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" && ok=0
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
 				ok=1
@@ -373,13 +490,20 @@ cfip_run_probe() {
 			;;
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" && ok=0
+				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" && ok=0
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
 				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" && ok=0
 			fi
 			;;
 	esac
+
+	if [ "$ok" -eq 0 ] && [ "$has_verify" = "1" ]; then
+		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero"; then
+			cfip_log ERROR "All candidates rejected by custom domain verification ($verify_domain)"
+			ok=1
+		fi
+	fi
 
 	if [ "$direct_connect" = "1" ]; then
 		cfip_direct_leave
