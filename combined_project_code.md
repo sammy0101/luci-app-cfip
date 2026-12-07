@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Mon Dec  7 14:02:40 UTC 2026
+Generated on: Mon Dec  7 14:03:08 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -3109,6 +3109,10 @@ return view.extend({
 		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
 		o.datatype = 'range(1,200)';
 		o.default = '10';
+
+		o = s.taboption('general', form.Flag, 'auto_expand_24', _('不足數量時自動展開命中 /24 子網重測'),
+			_('強烈建議開啟：若第一輪找到的可用 IP 少於目標數量，自動將命中的 /24 網段全量 254 個 IP 展開複測補滿。'));
+		o.default = '1';
 
 		o = s.taboption('general', form.ListValue, 'output_format', _('本地與上傳清單格式'));
 		o.value('ip_only', _('純 IP（每行一個）'));
