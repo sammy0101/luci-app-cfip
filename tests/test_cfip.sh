@@ -224,34 +224,36 @@ if [ "$RC" != "0" ]; then
 fi
 echo "PASS Test 4: GitHub sync sha check, skip unchanged, and PUT upload"
 
-# Test 5: Valid CSV result formatting (SEA(西雅圖):348ms | 27.76 MB/s + top_n + JSON validity)
+# Test 5: Strict download speed descending sort & formatting
 VALID_CSV="$TMP_TEST_DIR/valid.csv"
 cat > "$VALID_CSV" <<'EOF'
 IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
-104.21.231.10,4,4,0.00%,348.12,27.76,SEA
-104.16.2.2,4,4,0.00%,51.0,15.40,HKG
-104.16.3.3,4,4,0.00%,65.0,11.10,NRT
+103.31.4.110,4,4,0.00%,222.15,11.79,ORD
+172.65.90.30,4,4,0.00%,263.97,40.61,SIN
+172.65.90.53,4,4,0.00%,343.79,32.06,WAW
 EOF
-if ! cfip_format_results "$VALID_CSV" 2 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json" 1; then
+if ! cfip_format_results "$VALID_CSV" 3 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json" 1; then
 	echo "FAIL Test 5: cfip_format_results failed on valid CSV"
 	exit 1
 fi
 FIRST_LINE="$(head -n 1 "$TMP_TEST_DIR/fmt.txt")"
-if [ "$FIRST_LINE" != "104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s" ]; then
-	echo "FAIL Test 5: unexpected ip_comment format: $FIRST_LINE"
-	exit 1
-fi
-if [ "$(wc -l < "$TMP_TEST_DIR/fmt.txt" | tr -d ' ')" != "2" ]; then
-	echo "FAIL Test 5: expected top_n=2 lines"
+if [ "$FIRST_LINE" != "172.65.90.30#SIN(新加坡):264ms | 40.61 MB/s" ]; then
+	echo "FAIL Test 5: expected highest speed 40.61 MB/s ranked first, got: $FIRST_LINE"
 	cat "$TMP_TEST_DIR/fmt.txt"
 	exit 1
 fi
-if [ "$(jsonfilter -i "$TMP_TEST_DIR/fmt.json" -e '@.count')" != "2" ]; then
-	echo "FAIL Test 5: expected JSON count=2"
+SECOND_LINE="$(sed -n '2p' "$TMP_TEST_DIR/fmt.txt")"
+if [ "$SECOND_LINE" != "172.65.90.53#WAW(華沙):344ms | 32.06 MB/s" ]; then
+	echo "FAIL Test 5: expected 32.06 MB/s ranked second, got: $SECOND_LINE"
+	cat "$TMP_TEST_DIR/fmt.txt"
+	exit 1
+fi
+if [ "$(jsonfilter -i "$TMP_TEST_DIR/fmt.json" -e '@.count')" != "3" ]; then
+	echo "FAIL Test 5: expected JSON count=3"
 	cat "$TMP_TEST_DIR/fmt.json"
 	exit 1
 fi
-echo "PASS Test 5: ip_comment format (104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s) & top_n"
+echo "PASS Test 5: strict download speed descending sort & formatting"
 
 # Test 6: GitHub proxy preset/custom selection & direct proxy env scrubbing
 cat > "$MOCK_UCI_FILE" <<EOF
@@ -422,11 +424,12 @@ cat > "$EXP_IN" <<'EOF'
 IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
 103.31.4.213,4,4,0.00%,217.17,12.51,ORD
 103.31.4.99,4,4,0.00%,220.00,10.00,ORD
+172.65.90.30,4,4,0.00%,263.97,40.61,SIN
 EOF
 EXP_OUT="$TMP_TEST_DIR/exp_ips.txt"
-cfip_expand_subnets_24 "$EXP_IN" "$EXP_OUT" 8
-if [ "$(wc -l < "$EXP_OUT" | tr -d ' ')" != "254" ]; then
-	echo "FAIL Test 12a: expected 254 expanded IPs for single /24, got $(wc -l < "$EXP_OUT")"
+cfip_expand_subnets_24 "$EXP_IN" "$EXP_OUT" 16
+if [ "$(wc -l < "$EXP_OUT" | tr -d ' ')" != "508" ]; then
+	echo "FAIL Test 12a: expected 508 expanded IPs for two /24 subnets, got $(wc -l < "$EXP_OUT")"
 	exit 1
 fi
 
@@ -434,12 +437,12 @@ EXTRA_CSV="$TMP_TEST_DIR/extra.csv"
 cat > "$EXTRA_CSV" <<'EOF'
 IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
 103.31.4.213,4,4,0.00%,215.00,13.00,ORD
-103.31.4.12,4,4,0.00%,210.00,15.00,ORD
+172.65.90.12,4,4,0.00%,210.00,38.00,SIN
 EOF
 MERGED_CSV="$TMP_TEST_DIR/merged.csv"
 cfip_merge_csv "$EXP_IN" "$EXTRA_CSV" "$MERGED_CSV"
-if [ "$(wc -l < "$MERGED_CSV" | tr -d ' ')" != "4" ]; then
-	echo "FAIL Test 12b: expected header + 3 unique rows in merged CSV"
+if [ "$(wc -l < "$MERGED_CSV" | tr -d ' ')" != "5" ]; then
+	echo "FAIL Test 12b: expected header + 4 unique rows in merged CSV"
 	cat "$MERGED_CSV"
 	exit 1
 fi
