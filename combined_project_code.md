@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Sun Dec  6 16:18:26 UTC 2026
+Generated on: Mon Dec  7 13:09:53 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -1392,6 +1392,8 @@ config cfip 'main'
 	option cfst_arch 'amd64'
 	option httping '0'
 	option cfcolo ''
+	option verify_domain ''
+	option verify_ws '1'
 	option speed_url 'https://speed.cloudflare.com/__down?bytes=50000000'
 	option threads '200'
 	option min_latency '1'
