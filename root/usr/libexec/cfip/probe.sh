@@ -204,7 +204,31 @@ cfip_probe_curl() {
 
 	printf 'IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區\n' > "$raw_csv"
 	if [ -s "$tmp_unsorted" ]; then
-		sort -t',' -k6,6nr -k5,5n "$tmp_unsorted" | head -n "$((top_n + 25))" >> "$raw_csv"
+		awk -F',' '
+		{
+			n++
+			ip[n] = $1; sent[n] = $2; recv[n] = $3; loss[n] = $4; lat[n] = $5 + 0; spd[n] = $6 + 0; colo[n] = $7
+		}
+		END {
+			for (gap = int(n / 2); gap > 0; gap = int(gap / 2)) {
+				for (i = gap + 1; i <= n; i++) {
+					t_ip = ip[i]; t_sent = sent[i]; t_recv = recv[i]; t_loss = loss[i]; t_lat = lat[i]; t_spd = spd[i]; t_colo = colo[i]
+					for (j = i; j > gap; j -= gap) {
+						p_spd = spd[j - gap]; p_lat = lat[j - gap]
+						if (p_spd < t_spd || (p_spd == t_spd && p_lat > t_lat)) {
+							ip[j] = ip[j - gap]; sent[j] = sent[j - gap]; recv[j] = recv[j - gap]
+							loss[j] = loss[j - gap]; lat[j] = lat[j - gap]; spd[j] = spd[j - gap]; colo[j] = colo[j - gap]
+						} else {
+							break
+						}
+					}
+					ip[j] = t_ip; sent[j] = t_sent; recv[j] = t_recv; loss[j] = t_loss; lat[j] = t_lat; spd[j] = t_spd; colo[j] = t_colo
+				}
+			}
+			for (k = 1; k <= n; k++) {
+				printf "%s,%s,%s,%s,%.2f,%.2f,%s\n", ip[k], sent[k], recv[k], loss[k], lat[k], spd[k], colo[k]
+			}
+		}' "$tmp_unsorted" | head -n "$((top_n + 25))" >> "$raw_csv"
 	fi
 
 	rm -f "$sample_file" "$tmp_unsorted" "$hdr_tmp" "${CFIP_RUN_DIR}/cfip_curl"
@@ -388,34 +412,8 @@ cfip_format_results() {
 	local out_json="$5"
 	local filter_zero="${6:-1}"
 	local clean_rows="${raw_csv}.rows.$$"
-	local sorted_pipe="${raw_csv}.sorted.$$"
 
-	awk -F',' -v fz="$filter_zero" '
-	NR == 1 { next }
-	{
-		gsub(/\r/, "", $0)
-		ip = $1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
-		if (ip == "" || (ip !~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/ && ip !~ /^[0-9A-Fa-f:]+$/)) next
-		loss = $4; gsub(/^[[:space:]]+|[[:space:]]+$/, "", loss)
-		lat = $5; gsub(/^[[:space:]]+|[[:space:]]+$/, "", lat)
-		spd = $6; gsub(/^[[:space:]]+|[[:space:]]+$/, "", spd)
-		colo = $7; gsub(/^[[:space:]]+|[[:space:]]+$/, "", colo)
-		if ((spd + 0) > 0) nonzero++
-		total++
-		r_ip[total] = ip
-		r_loss[total] = loss
-		r_lat[total] = lat
-		r_spd[total] = spd
-		r_colo[total] = colo
-	}
-	END {
-		for (i = 1; i <= total; i++) {
-			if (fz == "1" && nonzero > 0 && (r_spd[i] + 0) <= 0) continue
-			printf "%s|%s|%.2f|%.2f|%s\n", r_ip[i], r_loss[i], r_lat[i] + 0, r_spd[i] + 0, r_colo[i]
-		}
-	}' "$raw_csv" | sort -t'|' -k4,4nr -k3,3n > "$sorted_pipe"
-
-	awk -F'|' -v max_n="$top_n" '
+	awk -F',' -v max_n="$top_n" -v fz="$filter_zero" '
 	BEGIN {
 		city["HKG"]="香港"; city["TPE"]="台北"; city["KHH"]="高雄"; city["MFM"]="澳門"
 		city["NRT"]="東京"; city["KIX"]="大阪"; city["FUK"]="福岡"; city["OKA"]="沖繩"
@@ -436,20 +434,63 @@ cfip_format_results() {
 		city["BNE"]="布里斯本"; city["PER"]="伯斯"; city["AKL"]="奧克蘭"; city["GRU"]="聖保羅"
 		city["JNB"]="約翰尼斯堡"
 	}
+	NR == 1 { next }
 	{
-		ip = $1; loss = $2; lat = $3; spd = $4; colo = $5
-		colo_up = toupper(colo)
-		if (colo_up != "" && colo_up != "N/A" && colo_up != "CURL") {
-			colo_fmt = (colo_up in city) ? (colo_up "(" city[colo_up] ")") : colo_up
-		} else {
-			colo_fmt = colo
+		gsub(/\r/, "", $0)
+		ip = $1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
+		if (ip == "" || (ip !~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/ && ip !~ /^[0-9A-Fa-f:]+$/)) next
+		loss = $4; gsub(/^[[:space:]]+|[[:space:]]+$/, "", loss)
+		lat = $5 + 0
+		spd = $6 + 0
+		colo = $7; gsub(/^[[:space:]]+|[[:space:]]+$/, "", colo)
+		if (spd > 0) nonzero++
+		raw_cnt++
+		raw_ip[raw_cnt] = ip
+		raw_loss[raw_cnt] = loss
+		raw_lat[raw_cnt] = lat
+		raw_spd[raw_cnt] = spd
+		raw_colo[raw_cnt] = colo
+	}
+	END {
+		n = 0
+		for (i = 1; i <= raw_cnt; i++) {
+			if (fz == "1" && nonzero > 0 && raw_spd[i] <= 0) continue
+			n++
+			r_ip[n] = raw_ip[i]
+			r_loss[n] = raw_loss[i]
+			r_lat[n] = raw_lat[i]
+			r_spd[n] = raw_spd[i]
+			r_colo[n] = raw_colo[i]
 		}
-		count++
-		if (count <= max_n) {
-			printf "%d|%s|%s|%s|%s|%s\n", count, ip, loss, lat, spd, colo_fmt
+
+		# Pure AWK Shell Sort: speed descending, latency ascending
+		for (gap = int(n / 2); gap > 0; gap = int(gap / 2)) {
+			for (i = gap + 1; i <= n; i++) {
+				t_ip = r_ip[i]; t_loss = r_loss[i]; t_lat = r_lat[i]; t_spd = r_spd[i]; t_colo = r_colo[i]
+				for (j = i; j > gap; j -= gap) {
+					p_spd = r_spd[j - gap]; p_lat = r_lat[j - gap]
+					if (p_spd < t_spd || (p_spd == t_spd && p_lat > t_lat)) {
+						r_ip[j] = r_ip[j - gap]; r_loss[j] = r_loss[j - gap]; r_lat[j] = r_lat[j - gap]
+						r_spd[j] = r_spd[j - gap]; r_colo[j] = r_colo[j - gap]
+					} else {
+						break
+					}
+				}
+				r_ip[j] = t_ip; r_loss[j] = t_loss; r_lat[j] = t_lat; r_spd[j] = t_spd; r_colo[j] = t_colo
+			}
 		}
-	}' "$sorted_pipe" > "$clean_rows"
-	rm -f "$sorted_pipe"
+
+		limit = (n < max_n) ? n : max_n
+		for (k = 1; k <= limit; k++) {
+			c_up = toupper(r_colo[k])
+			if (c_up != "" && c_up != "N/A" && c_up != "CURL") {
+				c_fmt = (c_up in city) ? (c_up "(" city[c_up] ")") : c_up
+			} else {
+				c_fmt = r_colo[k]
+			}
+			printf "%d|%s|%s|%.2f|%.2f|%s\n", k, r_ip[k], r_loss[k], r_lat[k], r_spd[k], c_fmt
+		}
+	}' "$raw_csv" > "$clean_rows"
 
 	local valid_count
 	valid_count="$(wc -l < "$clean_rows" 2>/dev/null || echo 0)"
