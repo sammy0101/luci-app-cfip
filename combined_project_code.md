@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 09:24:59 UTC 2026
+Generated on: Tue Dec  8 09:46:18 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -640,6 +640,30 @@ cfip_pre_expand_saved_24() {
 		}
 		print line
 	}' "$source_file" > "$out_file"
+}
+
+cfip_dedup_by_24() {
+	local csv_file="$1"
+	local out_csv="${csv_file}.d24.$$"
+
+	awk -F',' '
+	NR == 1 { print; next }
+	{
+		gsub(/\r/, "", $0)
+		ip = $1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
+		if (ip == "") next
+		if (ip ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/) {
+			split(ip, o, ".")
+			net = o[1] "." o[2] "." o[3]
+			if (net in seen) next
+			seen[net] = 1
+		} else {
+			if (ip in seen) next
+			seen[ip] = 1
+		}
+		print
+	}' "$csv_file" > "$out_csv"
+	mv "$out_csv" "$csv_file"
 }
 
 cfip_probe_cfst() {
@@ -1287,7 +1311,8 @@ cfip_run_probe() {
 
 	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ]; then
 		if [ "$has_verify" = "1" ]; then
-			cfip_log INFO "Pass 1: running domain/WS 403 pre-filter before /24 expansion"
+			cfip_dedup_by_24 "$raw_csv"
+			cfip_log INFO "Pass 1: running domain/WS 403 pre-filter across $(cfip_count_csv_rows "$raw_csv" 0) unique /24 subnets"
 			if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" 0 16 40; then
 				cfip_log ERROR "All Pass 1 candidates rejected by custom domain verification ($verify_domain)"
 				ok=1
@@ -1307,7 +1332,7 @@ cfip_run_probe() {
 
 				local exp_total
 				exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
-				cfip_log INFO "Pass 1 kept $pass1_cnt verified IPs; running Pass 2 full scan on $exp_total expanded IPs"
+				cfip_log INFO "Pass 1 kept $pass1_cnt verified subnets; running Pass 2 full scan on $exp_total expanded IPs"
 
 				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0; then
 					mv "$raw_csv2" "$raw_csv"
