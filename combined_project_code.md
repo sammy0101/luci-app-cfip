@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 09:05:36 UTC 2026
+Generated on: Tue Dec  8 09:09:00 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -810,6 +810,8 @@ cfip_verify_domain_csv() {
 	local direct_connect="${5:-1}"
 	local wan_dev="${6:-}"
 	local filter_zero="${7:-1}"
+	local max_keep="${8:-0}"
+	local max_checked="${9:-0}"
 
 	verify_url="$(printf '%s' "$verify_url" | awk '{ gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print }')"
 	[ -z "$verify_url" ] && return 0
@@ -847,7 +849,7 @@ cfip_verify_domain_csv() {
 	local line_no=0 kept=0 checked=0 rejected=0
 	local line ip spd resolve_ip code
 
-	cfip_log INFO "Verifying candidates against custom domain: $verify_url (ws_upgrade=$verify_ws)"
+	cfip_log INFO "Verifying candidates against custom domain: $verify_url (ws_upgrade=$verify_ws, filter_zero=$filter_zero)"
 
 	while IFS= read -r line; do
 		line_no=$((line_no + 1))
@@ -862,6 +864,13 @@ cfip_verify_domain_csv() {
 
 		if [ "$filter_zero" = "1" ] && awk -v s="$spd" 'BEGIN{exit ((s+0) <= 0) ? 0 : 1}'; then
 			continue
+		fi
+
+		if [ "$max_keep" -gt 0 ] 2>/dev/null && [ "$kept" -ge "$max_keep" ]; then
+			break
+		fi
+		if [ "$max_checked" -gt 0 ] 2>/dev/null && [ "$checked" -ge "$max_checked" ]; then
+			break
 		fi
 
 		resolve_ip="$ip"
@@ -905,7 +914,7 @@ cfip_verify_domain_csv() {
 
 	rm -f "${CFIP_RUN_DIR}/cfip_curl"
 	mv "$out_csv" "$raw_csv"
-	cfip_log INFO "Domain verification complete: checked=$checked, passed=$kept, rejected=$rejected"
+	cfip_log INFO "Domain verification complete: checked=$checked, passed=$kept, rejected=$rejected (target_top=$top_n)"
 	[ "$kept" -gt 0 ]
 }
 
@@ -1249,34 +1258,44 @@ cfip_run_probe() {
 	esac
 
 	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ]; then
-		local pass1_cnt
-		pass1_cnt="$(cfip_count_csv_rows "$raw_csv" 0)"
-		if [ "$pass1_cnt" -gt 0 ]; then
-			local expand_src="${CFIP_RUN_DIR}/expand24.$$.txt"
-			local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
-
-			if ! cfip_expand_subnets_24 "$raw_csv" "$expand_src" 16; then
-				cp "$source_file" "$expand_src"
-			fi
-
-			local exp_total
-			exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
-			cfip_log INFO "Pass 1 matched $pass1_cnt IPs (no speed test); running Pass 2 full scan on $exp_total expanded IPs"
-
-			if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0; then
-				mv "$raw_csv2" "$raw_csv"
-			else
-				cfip_log ERROR "Pass 2 full scan produced 0 valid IPs"
+		if [ "$has_verify" = "1" ]; then
+			cfip_log INFO "Pass 1: running domain/WS 403 pre-filter before /24 expansion"
+			if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" 0 16 40; then
+				cfip_log ERROR "All Pass 1 candidates rejected by custom domain verification ($verify_domain)"
 				ok=1
 			fi
-			rm -f "$expand_src" "$raw_csv2"
-		else
-			ok=1
+		fi
+
+		if [ "$ok" -eq 0 ]; then
+			local pass1_cnt
+			pass1_cnt="$(cfip_count_csv_rows "$raw_csv" 0)"
+			if [ "$pass1_cnt" -gt 0 ]; then
+				local expand_src="${CFIP_RUN_DIR}/expand24.$$.txt"
+				local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
+
+				if ! cfip_expand_subnets_24 "$raw_csv" "$expand_src" 16; then
+					cp "$source_file" "$expand_src"
+				fi
+
+				local exp_total
+				exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
+				cfip_log INFO "Pass 1 kept $pass1_cnt verified IPs; running Pass 2 full scan on $exp_total expanded IPs"
+
+				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0; then
+					mv "$raw_csv2" "$raw_csv"
+				else
+					cfip_log ERROR "Pass 2 full scan produced 0 valid IPs"
+					ok=1
+				fi
+				rm -f "$expand_src" "$raw_csv2"
+			else
+				ok=1
+			fi
 		fi
 	fi
 
 	if [ "$ok" -eq 0 ] && [ "$has_verify" = "1" ]; then
-		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero"; then
+		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero" 0 0; then
 			cfip_log ERROR "All candidates rejected by custom domain verification ($verify_domain)"
 			ok=1
 		fi
