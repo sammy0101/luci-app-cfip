@@ -73,13 +73,13 @@ cfip_sample_candidates_from_sources() {
 cfip_pre_expand_saved_24() {
 	local source_file="$1"
 	local out_file="$2"
-	local max_nets="${3:-16}"
+	local max_nets="${3:-0}"
 
 	awk -v max_n="$max_nets" '
 	{
 		line = $0
 		if (line ~ /^([0-9]{1,3}\.){3}0\/24$/) {
-			if (net_cnt < max_n) {
+			if (max_n <= 0 || net_cnt < max_n) {
 				net_cnt++
 				split(line, a, "/")
 				split(a[1], o, ".")
@@ -149,11 +149,11 @@ cfip_probe_cfst() {
 		cfip_log INFO "Running CloudflareST (Pass 1 latency-only -dd): $cfst_bin -n $threads -tll $min_latency -tl $max_latency httping=$httping cfcolo=${cfcolo:-all} (direct=$CFIP_DIRECT_ACTIVE)"
 	else
 		if [ "$has_verify" = "1" ]; then
-			test_dn=$((top_n + 25))
-			[ "$test_dn" -lt 35 ] && test_dn=35
+			test_dn=$((top_n * 2 + 20))
+			[ "$test_dn" -lt 50 ] && test_dn=50
 		else
-			test_dn=$((top_n + 10))
-			[ "$test_dn" -lt 20 ] && test_dn=20
+			test_dn=$((top_n + 15))
+			[ "$test_dn" -lt 25 ] && test_dn=25
 		fi
 		set -- "$@" -dn "$test_dn"
 		if awk -v s="$min_speed" 'BEGIN{exit (s+0 > 0) ? 0 : 1}'; then
@@ -438,7 +438,7 @@ cfip_count_csv_rows() {
 cfip_expand_subnets_24() {
 	local csv_file="$1"
 	local out_file="$2"
-	local max_nets="${3:-16}"
+	local max_nets="${3:-0}"
 
 	awk -F',' -v max_n="$max_nets" '
 	NR == 1 { next }
@@ -450,7 +450,7 @@ cfip_expand_subnets_24() {
 			split(ip, o, ".")
 			net = o[1] "." o[2] "." o[3]
 			if (!(net in seen_net)) {
-				if (net_cnt >= max_n) next
+				if (max_n > 0 && net_cnt >= max_n) next
 				seen_net[net] = 1
 				net_cnt++
 				for (h = 1; h <= 254; h++) {
@@ -482,7 +482,7 @@ cfip_merge_csv() {
 
 cfip_save_discovered_subnets() {
 	local out_json="$1"
-	local max_total="${2:-50}"
+	local max_total="${2:-0}"
 	[ -s "$out_json" ] || return 0
 
 	local cur_custom existing_nets new_nets added_count total_nets
@@ -497,7 +497,7 @@ cfip_save_discovered_subnets() {
 	}')"
 
 	total_nets="$(printf '%s\n' "$existing_nets" | awk 'NF{c++} END{print c+0}')"
-	if [ "$total_nets" -ge "$max_total" ]; then
+	if [ "$max_total" -gt 0 ] 2>/dev/null && [ "$total_nets" -ge "$max_total" ]; then
 		cfip_log INFO "Auto-save skipped: custom_ips already has $total_nets /24 subnets (limit=$max_total)"
 		return 0
 	fi
@@ -516,7 +516,7 @@ cfip_save_discovered_subnets() {
 				if (ip ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/) {
 					split(ip, o, ".")
 					net = o[1] "." o[2] "." o[3] ".0/24"
-					if (!(net in seen) && (cur_cnt + add_cnt) < max_n) {
+					if (!(net in seen) && (max_n <= 0 || (cur_cnt + add_cnt) < max_n)) {
 						seen[net] = 1
 						add_cnt++
 						print net
@@ -734,7 +734,7 @@ cfip_run_probe() {
 		esac
 	fi
 
-	cfip_pre_expand_saved_24 "$source_file" "$pass1_src" 16
+	cfip_pre_expand_saved_24 "$source_file" "$pass1_src" 0
 
 	case "$probe_mode" in
 		cfst)
@@ -764,8 +764,8 @@ cfip_run_probe() {
 	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ]; then
 		if [ "$has_verify" = "1" ]; then
 			cfip_dedup_by_24 "$raw_csv"
-			cfip_log INFO "Pass 1: running domain/WS 403 pre-filter across $(cfip_count_csv_rows "$raw_csv" 0) unique /24 subnets"
-			if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" 0 16 40; then
+			cfip_log INFO "Pass 1: running domain/WS 403 pre-filter across $(cfip_count_csv_rows "$raw_csv" 0) unique /24 subnets (no limit)"
+			if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" 0 0 0; then
 				cfip_log ERROR "All Pass 1 candidates rejected by custom domain verification ($verify_domain)"
 				ok=1
 			fi
@@ -778,7 +778,7 @@ cfip_run_probe() {
 				local expand_src="${CFIP_RUN_DIR}/expand24.$$.txt"
 				local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
 
-				if ! cfip_expand_subnets_24 "$raw_csv" "$expand_src" 16; then
+				if ! cfip_expand_subnets_24 "$raw_csv" "$expand_src" 0; then
 					cp "$source_file" "$expand_src"
 				fi
 
@@ -788,6 +788,7 @@ cfip_run_probe() {
 
 				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0; then
 					mv "$raw_csv2" "$raw_csv"
+					cfip_log INFO "Pass 2 CloudflareST finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
 				else
 					cfip_log ERROR "Pass 2 full scan produced 0 valid IPs"
 					ok=1
@@ -820,7 +821,7 @@ cfip_run_probe() {
 	rm -f "$raw_csv"
 
 	if [ "$fmt_rc" -eq 0 ] && [ "$auto_save" = "1" ]; then
-		cfip_save_discovered_subnets "$out_json" 50
+		cfip_save_discovered_subnets "$out_json" 0
 	fi
 
 	return "$fmt_rc"
