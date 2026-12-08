@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 09:46:18 UTC 2026
+Generated on: Tue Dec  8 09:46:42 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2569,6 +2569,24 @@ if [ "$(wc -l < "$PRE_OUT" | tr -d ' ')" != "256" ] || ! grep -qxF "104.16.0.0/1
 	exit 1
 fi
 echo "PASS Test 15: pre-expand saved /24 CIDRs in Pass 1"
+
+# Test 16: Deduplicate Pass 1 CSV to 1 representative IP per /24 before domain check
+D24_CSV="$TMP_TEST_DIR/d24.csv"
+cat > "$D24_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.65.90.10,4,4,0.00%,180.00,0.00,
+172.65.90.11,4,4,0.00%,181.00,0.00,
+172.65.90.12,4,4,0.00%,182.00,0.00,
+103.31.4.213,4,4,0.00%,210.00,0.00,
+172.64.72.45,4,4,0.00%,220.00,0.00,
+EOF
+cfip_dedup_by_24 "$D24_CSV"
+if [ "$(wc -l < "$D24_CSV" | tr -d ' ')" != "4" ]; then
+	echo "FAIL Test 16: expected header + 3 unique /24 representatives, got $(wc -l < "$D24_CSV")"
+	cat "$D24_CSV"
+	exit 1
+fi
+echo "PASS Test 16: Pass 1 deduplicates to 1 representative IP per /24 subnet"
 
 ````
 
