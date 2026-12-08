@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 08:38:37 UTC 2026
+Generated on: Tue Dec  8 08:39:00 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -631,7 +631,7 @@ cfip_probe_cfst() {
 	local httping="${10:-0}"
 	local cfcolo="${11:-}"
 	local has_verify="${12:-0}"
-	local test_dn
+	local test_dn cfst_log cfst_rc last_line
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
 	if [ -n "$cfcolo" ]; then
@@ -661,8 +661,19 @@ cfip_probe_cfst() {
 	fi
 
 	cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping cfcolo=${cfcolo:-all} (direct=$CFIP_DIRECT_ACTIVE)"
-	"$cfst_bin" "$@" >/dev/null 2>&1 || return 1
-	[ -s "$raw_csv" ]
+	cfst_log="${raw_csv}.cfst_log.$$"
+	"$cfst_bin" "$@" > "$cfst_log" 2>&1
+	cfst_rc=$?
+
+	if [ "$cfst_rc" -ne 0 ] || [ ! -s "$raw_csv" ]; then
+		last_line="$(grep -v '^$' "$cfst_log" 2>/dev/null | tail -n 2 | tr '\n' ' ' | sed 's/[[:space:]][[:space:]]*/ /g')"
+		cfip_log WARN "CloudflareST output (0 matches or error): ${last_line:-none}"
+		rm -f "$cfst_log"
+		return 1
+	fi
+
+	rm -f "$cfst_log"
+	return 0
 }
 
 cfip_probe_curl() {
@@ -952,6 +963,72 @@ cfip_merge_csv() {
 	}' "$primary_csv" "$extra_csv" > "$out_csv"
 }
 
+cfip_save_discovered_subnets() {
+	local out_json="$1"
+	local max_total="${2:-50}"
+	[ -s "$out_json" ] || return 0
+
+	local cur_custom existing_nets new_nets added_count total_nets
+	cur_custom="$(cfip_uci_get custom_ips '')"
+
+	existing_nets="$(printf '%s\n' "$cur_custom" | awk '
+	{
+		gsub(/\r/, "", $0)
+		sub(/#.*/, "", $0)
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
+		if ($0 ~ /^([0-9]{1,3}\.){3}0\/24$/) print $0
+	}')"
+
+	total_nets="$(printf '%s\n' "$existing_nets" | awk 'NF{c++} END{print c+0}')"
+	if [ "$total_nets" -ge "$max_total" ]; then
+		cfip_log INFO "Auto-save skipped: custom_ips already has $total_nets /24 subnets (limit=$max_total)"
+		return 0
+	fi
+
+	new_nets="$(awk -F'"' -v exist="$existing_nets" -v cur_cnt="$total_nets" -v max_n="$max_total" '
+	BEGIN {
+		n_ex = split(exist, arr, "\n")
+		for (i = 1; i <= n_ex; i++) {
+			if (arr[i] != "") seen[arr[i]] = 1
+		}
+	}
+	{
+		for (i = 1; i <= NF; i++) {
+			if ($i == "ip" && $(i+1) ~ /^:[[:space:]]*$/ && (i + 2) <= NF) {
+				ip = $(i+2)
+				if (ip ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/) {
+					split(ip, o, ".")
+					net = o[1] "." o[2] "." o[3] ".0/24"
+					if (!(net in seen) && (cur_cnt + add_cnt) < max_n) {
+						seen[net] = 1
+						add_cnt++
+						print net
+					}
+				}
+			}
+		}
+	}' "$out_json")"
+
+	[ -z "$new_nets" ] && return 0
+
+	added_count="$(printf '%s\n' "$new_nets" | awk 'NF{c++} END{print c+0}')"
+	local updated_custom
+	if [ -n "$cur_custom" ]; then
+		updated_custom="$(printf '%s\n%s' "$cur_custom" "$new_nets")"
+	else
+		updated_custom="$new_nets"
+	fi
+
+	if uci set "cfip.main.custom_ips=${updated_custom}" 2>/dev/null && uci commit cfip 2>/dev/null; then
+		if [ -f /etc/config/cfip ]; then
+			chmod 0600 /etc/config/cfip 2>/dev/null || true
+		fi
+		cfip_log INFO "Auto-saved $added_count new golden /24 subnets to custom_ips: $(printf '%s' "$new_nets" | tr '\n' ' ')"
+	else
+		cfip_log WARN "Failed to save newly discovered /24 subnets to UCI"
+	fi
+}
+
 cfip_format_results() {
 	local raw_csv="$1"
 	local top_n="$2"
@@ -1100,7 +1177,7 @@ cfip_run_probe() {
 	local out_json="$3"
 
 	local probe_mode cfst_bin threads min_latency max_latency min_speed filter_zero speed_url top_n out_format
-	local direct_connect direct_nft wan_dev httping cfcolo verify_domain verify_ws auto_expand has_verify
+	local direct_connect direct_nft wan_dev httping cfcolo verify_domain verify_ws auto_expand auto_save has_verify
 	probe_mode="$(cfip_uci_get probe_mode 'auto')"
 	cfst_bin="$(cfip_uci_get cfst_bin '/usr/bin/cfst')"
 	threads="$(cfip_uci_get threads '200')"
@@ -1118,6 +1195,7 @@ cfip_run_probe() {
 	verify_domain="$(cfip_uci_get verify_domain '')"
 	verify_ws="$(cfip_uci_get verify_ws '1')"
 	auto_expand="$(cfip_uci_get auto_expand_24 '1')"
+	auto_save="$(cfip_uci_get auto_save_24 '0')"
 	wan_dev=""
 	has_verify=0
 	[ -n "$verify_domain" ] && has_verify=1
@@ -1200,6 +1278,11 @@ cfip_run_probe() {
 	cfip_format_results "$raw_csv" "$top_n" "$out_format" "$out_txt" "$out_json" "$filter_zero"
 	local fmt_rc=$?
 	rm -f "$raw_csv"
+
+	if [ "$fmt_rc" -eq 0 ] && [ "$auto_save" = "1" ]; then
+		cfip_save_discovered_subnets "$out_json" 50
+	fi
+
 	return "$fmt_rc"
 }
 
