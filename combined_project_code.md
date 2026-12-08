@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 09:04:53 UTC 2026
+Generated on: Tue Dec  8 09:05:14 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -3327,7 +3327,7 @@ return view.extend({
 		o.default = '10';
 
 		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（依下載速度降序）'),
-			_('強烈建議開啟：第一輪只要命中可用網段，自動展開該 /24 全量 254 個 IP 深度複測，並嚴格依下載速度由高到低排序輸出。'));
+			_('強烈建議開啟：第一輪僅測延遲與機房（跳過下載測速節省時間），再將命中的 /24 全量 254 IP 展開於第二輪執行完整下載測速與網域驗證。'));
 		o.default = '1';
 
 		o = s.taboption('general', form.Flag, 'auto_save_24', _('自動將新發現的黃金 /24 網段加入「自訂 IP 源」'),
