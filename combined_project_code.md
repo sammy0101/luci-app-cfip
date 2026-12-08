@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 10:23:28 UTC 2026
+Generated on: Tue Dec  8 10:23:45 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2480,7 +2480,7 @@ IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区�
 1.0.0.1,4,4,0.00%,35.0,80.00,NRT
 104.16.1.1,4,4,0.00%,45.0,70.00,SJC
 EOF
-if ! cfip_verify_domain_csv "$DOM_CSV" "https://ws.example.com/ws" 1 2 0 "" 1; then
+if ! cfip_verify_domain_csv "$DOM_CSV" "https://ws.example.com/ws" 1 2 0 "" 1 0 0; then
 	echo "FAIL Test 11: cfip_verify_domain_csv returned non-zero"
 	exit 1
 fi
@@ -2491,7 +2491,7 @@ if grep -q "1.1.1.1" "$DOM_CSV" || ! grep -q "1.0.0.1" "$DOM_CSV" || ! grep -q "
 fi
 echo "PASS Test 11: custom domain WebSocket 403 filtering (including 101 + curl timeout 28)"
 
-# Test 12: /24 subnet expansion & CSV deduplicated merge
+# Test 12: /24 subnet expansion (unlimited mode 0) & CSV deduplicated merge
 EXP_IN="$TMP_TEST_DIR/exp_in.csv"
 cat > "$EXP_IN" <<'EOF'
 IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
@@ -2500,7 +2500,7 @@ IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区�
 172.65.90.30,4,4,0.00%,263.97,40.61,SIN
 EOF
 EXP_OUT="$TMP_TEST_DIR/exp_ips.txt"
-cfip_expand_subnets_24 "$EXP_IN" "$EXP_OUT" 16
+cfip_expand_subnets_24 "$EXP_IN" "$EXP_OUT" 0
 if [ "$(wc -l < "$EXP_OUT" | tr -d ' ')" != "508" ]; then
 	echo "FAIL Test 12a: expected 508 expanded IPs for two /24 subnets, got $(wc -l < "$EXP_OUT")"
 	exit 1
@@ -2519,12 +2519,12 @@ if [ "$(wc -l < "$MERGED_CSV" | tr -d ' ')" != "5" ]; then
 	cat "$MERGED_CSV"
 	exit 1
 fi
-echo "PASS Test 12: /24 subnet expansion & deduplicated CSV merge"
+echo "PASS Test 12: /24 subnet expansion (unlimited) & deduplicated CSV merge"
 
-# Test 13: Auto-save newly discovered golden /24 subnets to UCI custom_ips (deduplicated)
+# Test 13: Auto-save newly discovered golden /24 subnets to UCI custom_ips (unlimited mode 0, deduplicated)
 printf 'custom_ips=103.31.4.0/24\n' > "$MOCK_UCI_FILE"
 RES_JSON="$TMP_TEST_DIR/fmt.json"
-cfip_save_discovered_subnets "$RES_JSON" 50
+cfip_save_discovered_subnets "$RES_JSON" 0
 SAVED_IPS="$(cfip_uci_get custom_ips '')"
 if ! printf '%s\n' "$SAVED_IPS" | grep -qxF "103.31.4.0/24" || \
    ! printf '%s\n' "$SAVED_IPS" | grep -qxF "172.64.78.0/24"; then
@@ -2538,9 +2538,9 @@ if [ "$SAVED_CNT" != "2" ]; then
 	printf '%s\n' "$SAVED_IPS"
 	exit 1
 fi
-echo "PASS Test 13: auto-save discovered golden /24 subnets to custom_ips"
+echo "PASS Test 13: auto-save discovered golden /24 subnets to custom_ips (unlimited)"
 
-# Test 14: Pass 1 (-dd) domain/WS check keeps 0.00 MB/s rows when filter_zero=0 and rejects 403
+# Test 14: Pass 1 (-dd) domain/WS check keeps 0.00 MB/s rows when filter_zero=0 and rejects 403 (unlimited)
 DD_CSV="$TMP_TEST_DIR/dd.csv"
 cat > "$DD_CSV" <<'EOF'
 IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
@@ -2548,7 +2548,7 @@ IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区�
 1.0.0.1,4,4,0.00%,35.00,0.00,
 104.16.1.1,4,4,0.00%,45.00,0.00,
 EOF
-if ! cfip_verify_domain_csv "$DD_CSV" "https://ws.example.com/ws" 1 10 0 "" 0 16 40; then
+if ! cfip_verify_domain_csv "$DD_CSV" "https://ws.example.com/ws" 1 10 0 "" 0 0 0; then
 	echo "FAIL Test 14: Pass 1 -dd domain verification failed"
 	exit 1
 fi
@@ -2559,17 +2559,17 @@ if grep -q "1.1.1.1" "$DD_CSV" || ! grep -q "1.0.0.1" "$DD_CSV" || ! grep -q "10
 fi
 echo "PASS Test 14: Pass 1 (-dd) domain/WS 403 pre-filter preserves 0.00 MB/s rows"
 
-# Test 15: Pre-expand saved /24 CIDRs in Pass 1 while leaving broader CIDRs (/13) intact
+# Test 15: Pre-expand saved /24 CIDRs in Pass 1 (unlimited) while leaving broader CIDRs (/13) intact
 PRE_IN="$TMP_TEST_DIR/pre_in.txt"
 PRE_OUT="$TMP_TEST_DIR/pre_out.txt"
 printf '104.16.0.0/13\n172.65.90.0/24\n1.1.1.1\n' > "$PRE_IN"
-cfip_pre_expand_saved_24 "$PRE_IN" "$PRE_OUT" 16
+cfip_pre_expand_saved_24 "$PRE_IN" "$PRE_OUT" 0
 if [ "$(wc -l < "$PRE_OUT" | tr -d ' ')" != "256" ] || ! grep -qxF "104.16.0.0/13" "$PRE_OUT" || ! grep -qxF "172.65.90.254" "$PRE_OUT"; then
 	echo "FAIL Test 15: expected /13 + 254 IPs + 1.1.1.1 = 256 lines"
 	wc -l "$PRE_OUT"
 	exit 1
 fi
-echo "PASS Test 15: pre-expand saved /24 CIDRs in Pass 1"
+echo "PASS Test 15: pre-expand saved /24 CIDRs in Pass 1 (unlimited)"
 
 # Test 16: Deduplicate Pass 1 CSV to 1 representative IP per /24 before domain check
 D24_CSV="$TMP_TEST_DIR/d24.csv"
