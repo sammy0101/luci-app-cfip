@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 08:40:05 UTC 2026
+Generated on: Tue Dec  8 09:04:53 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -631,6 +631,7 @@ cfip_probe_cfst() {
 	local httping="${10:-0}"
 	local cfcolo="${11:-}"
 	local has_verify="${12:-0}"
+	local disable_dl="${13:-0}"
 	local test_dn cfst_log cfst_rc last_line
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
@@ -638,21 +639,29 @@ cfip_probe_cfst() {
 		httping="1"
 	fi
 
-	if [ "$has_verify" = "1" ]; then
-		test_dn=$((top_n + 25))
-		[ "$test_dn" -lt 35 ] && test_dn=35
-	else
-		test_dn=$((top_n + 10))
-		[ "$test_dn" -lt 20 ] && test_dn=20
-	fi
-
-	set -- -f "$source_file" -n "$threads" -tl "$max_latency" -dn "$test_dn" -url "$speed_url" -o "$raw_csv"
+	set -- -f "$source_file" -n "$threads" -tl "$max_latency" -url "$speed_url" -o "$raw_csv"
 	if [ "${min_latency:-0}" -gt 0 ] 2>/dev/null; then
 		set -- "$@" -tll "$min_latency"
 	fi
-	if awk -v s="$min_speed" 'BEGIN{exit (s+0 > 0) ? 0 : 1}'; then
-		set -- "$@" -sl "$min_speed"
+
+	if [ "$disable_dl" = "1" ]; then
+		set -- "$@" -dd
+		cfip_log INFO "Running CloudflareST (Pass 1 latency-only -dd): $cfst_bin -n $threads -tll $min_latency -tl $max_latency httping=$httping cfcolo=${cfcolo:-all} (direct=$CFIP_DIRECT_ACTIVE)"
+	else
+		if [ "$has_verify" = "1" ]; then
+			test_dn=$((top_n + 25))
+			[ "$test_dn" -lt 35 ] && test_dn=35
+		else
+			test_dn=$((top_n + 10))
+			[ "$test_dn" -lt 20 ] && test_dn=20
+		fi
+		set -- "$@" -dn "$test_dn"
+		if awk -v s="$min_speed" 'BEGIN{exit (s+0 > 0) ? 0 : 1}'; then
+			set -- "$@" -sl "$min_speed"
+		fi
+		cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping cfcolo=${cfcolo:-all} (direct=$CFIP_DIRECT_ACTIVE)"
 	fi
+
 	if [ "$httping" = "1" ]; then
 		set -- "$@" -httping
 		if [ -n "$cfcolo" ]; then
@@ -660,7 +669,6 @@ cfip_probe_cfst() {
 		fi
 	fi
 
-	cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping cfcolo=${cfcolo:-all} (direct=$CFIP_DIRECT_ACTIVE)"
 	cfst_log="${raw_csv}.cfst_log.$$"
 	"$cfst_bin" "$@" > "$cfst_log" 2>&1
 	cfst_rc=$?
@@ -1207,13 +1215,20 @@ cfip_run_probe() {
 	fi
 
 	local raw_csv="${CFIP_RUN_DIR}/probe_raw.$$.csv"
-	local ok=1 used_cfst=0
+	local ok=1 used_cfst=0 pass1_dd=0
+
+	if [ "$auto_expand" = "1" ]; then
+		case "$probe_mode" in
+			cfst) [ -x "$cfst_bin" ] && pass1_dd=1 ;;
+			auto|*) [ -x "$cfst_bin" ] && pass1_dd=1 ;;
+		esac
+	fi
 
 	case "$probe_mode" in
 		cfst)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" && ok=0
+				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" && ok=0
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
 				ok=1
@@ -1225,7 +1240,7 @@ cfip_run_probe() {
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" && ok=0
+				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" && ok=0
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
 				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" && ok=0
@@ -1233,36 +1248,37 @@ cfip_run_probe() {
 			;;
 	esac
 
-	if [ "$ok" -eq 0 ] && [ "$has_verify" = "1" ]; then
-		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero"; then
-			cfip_log ERROR "All candidates rejected by custom domain verification ($verify_domain)"
+	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ]; then
+		local pass1_cnt
+		pass1_cnt="$(cfip_count_csv_rows "$raw_csv" 0)"
+		if [ "$pass1_cnt" -gt 0 ]; then
+			local expand_src="${CFIP_RUN_DIR}/expand24.$$.txt"
+			local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
+
+			if ! cfip_expand_subnets_24 "$raw_csv" "$expand_src" 16; then
+				cp "$source_file" "$expand_src"
+			fi
+
+			local exp_total
+			exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
+			cfip_log INFO "Pass 1 matched $pass1_cnt IPs (no speed test); running Pass 2 full scan on $exp_total expanded IPs"
+
+			if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0; then
+				mv "$raw_csv2" "$raw_csv"
+			else
+				cfip_log ERROR "Pass 2 full scan produced 0 valid IPs"
+				ok=1
+			fi
+			rm -f "$expand_src" "$raw_csv2"
+		else
 			ok=1
 		fi
 	fi
 
-	# Pass 2: Always expand ALL discovered /24 subnets to uncover all hidden high-speed IPs
-	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$auto_expand" = "1" ]; then
-		local pass1_cnt
-		pass1_cnt="$(cfip_count_csv_rows "$raw_csv" "$filter_zero")"
-		if [ "$pass1_cnt" -gt 0 ]; then
-			local expand_src="${CFIP_RUN_DIR}/expand24.$$.txt"
-			local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
-			local merged_csv="${CFIP_RUN_DIR}/probe_merged.$$.csv"
-
-			if cfip_expand_subnets_24 "$raw_csv" "$expand_src" 16; then
-				local exp_total
-				exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
-				cfip_log INFO "Pass 1 matched subnets; expanding all discovered /24 subnets ($exp_total IPs) for Pass 2 deep scan"
-				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify"; then
-					if [ "$has_verify" = "1" ]; then
-						cfip_verify_domain_csv "$raw_csv2" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero" || true
-					fi
-					cfip_merge_csv "$raw_csv" "$raw_csv2" "$merged_csv"
-					mv "$merged_csv" "$raw_csv"
-					cfip_log INFO "Combined Pass 1 & Pass 2 candidate pool successfully"
-				fi
-			fi
-			rm -f "$expand_src" "$raw_csv2" "$merged_csv"
+	if [ "$ok" -eq 0 ] && [ "$has_verify" = "1" ]; then
+		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero"; then
+			cfip_log ERROR "All candidates rejected by custom domain verification ($verify_domain)"
+			ok=1
 		fi
 	fi
 
