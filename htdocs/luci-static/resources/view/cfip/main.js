@@ -437,6 +437,10 @@ return view.extend({
 			_('強烈建議開啟：第一輪只要命中可用網段，自動展開該 /24 全量 254 個 IP 深度複測，並嚴格依下載速度由高到低排序輸出。'));
 		o.default = '1';
 
+		o = s.taboption('general', form.Flag, 'auto_save_24', _('自動將新發現的黃金 /24 網段加入「自訂 IP 源」'),
+			_('開啟後每次掃描若有新的 /24 網段通過所有驗證，會自動去重並新增至「IP 源管理 → 自訂 IP 源」（最多累積 50 個網段）。'));
+		o.default = '0';
+
 		o = s.taboption('general', form.ListValue, 'output_format', _('本地與上傳清單格式'));
 		o.value('ip_only', _('純 IP（每行一個）'));
 		o.value('ip_comment', _('IP#節點(城市):延遲 | 速度（如 104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s）'));
