@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 09:09:40 UTC 2026
+Generated on: Tue Dec  8 09:24:34 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -618,6 +618,30 @@ cfip_sample_candidates_from_sources() {
 	}' "$source_file" > "$sample_file"
 }
 
+cfip_pre_expand_saved_24() {
+	local source_file="$1"
+	local out_file="$2"
+	local max_nets="${3:-16}"
+
+	awk -v max_n="$max_nets" '
+	{
+		line = $0
+		if (line ~ /^([0-9]{1,3}\.){3}0\/24$/) {
+			if (net_cnt < max_n) {
+				net_cnt++
+				split(line, a, "/")
+				split(a[1], o, ".")
+				net = o[1] "." o[2] "." o[3]
+				for (h = 1; h <= 254; h++) {
+					print net "." h
+				}
+				next
+			}
+		}
+		print line
+	}' "$source_file" > "$out_file"
+}
+
 cfip_probe_cfst() {
 	local source_file="$1"
 	local raw_csv="$2"
@@ -674,7 +698,7 @@ cfip_probe_cfst() {
 	cfst_rc=$?
 
 	if [ "$cfst_rc" -ne 0 ] || [ ! -s "$raw_csv" ]; then
-		last_line="$(grep -v '^$' "$cfst_log" 2>/dev/null | tail -n 2 | tr '\n' ' ' | sed 's/[[:space:]][[:space:]]*/ /g')"
+		last_line="$(tr '\r' '\n' < "$cfst_log" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 3 | tr '\n' ' ' | sed 's/[[:space:]][[:space:]]*/ /g')"
 		cfip_log WARN "CloudflareST output (0 matches or error): ${last_line:-none}"
 		rm -f "$cfst_log"
 		return 1
@@ -1224,6 +1248,7 @@ cfip_run_probe() {
 	fi
 
 	local raw_csv="${CFIP_RUN_DIR}/probe_raw.$$.csv"
+	local pass1_src="${CFIP_RUN_DIR}/pass1_src.$$.txt"
 	local ok=1 used_cfst=0 pass1_dd=0
 
 	if [ "$auto_expand" = "1" ]; then
@@ -1233,11 +1258,13 @@ cfip_run_probe() {
 		esac
 	fi
 
+	cfip_pre_expand_saved_24 "$source_file" "$pass1_src" 16
+
 	case "$probe_mode" in
 		cfst)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" && ok=0
+				cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" && ok=0
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
 				ok=1
@@ -1249,13 +1276,14 @@ cfip_run_probe() {
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				cfip_probe_cfst "$source_file" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" && ok=0
+				cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" && ok=0
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
 				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" && ok=0
 			fi
 			;;
 	esac
+	rm -f "$pass1_src"
 
 	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ]; then
 		if [ "$has_verify" = "1" ]; then
