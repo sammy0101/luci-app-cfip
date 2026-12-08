@@ -13,17 +13,29 @@ trap cleanup EXIT INT TERM
 # Create lightweight OpenWrt UCI/jshn/jsonfilter mocks for host CI testing
 cat > "$TMP_TEST_DIR/bin/uci" <<'EOF'
 #!/bin/sh
-# Minimal mock reading key=value file at $MOCK_UCI_FILE (supports escaped \n for multiline values)
+# Minimal mock reading/writing key=value file at $MOCK_UCI_FILE (supports escaped \n for multiline values)
 [ "${1:-}" = "-q" ] && shift
 cmd="${1:-}"; shift || true
-key="${1:-}"; shift || true
-key="${key#cfip.main.}"
+arg="${1:-}"; shift || true
 if [ "$cmd" = "get" ] && [ -f "${MOCK_UCI_FILE:-}" ]; then
+	key="${arg#cfip.main.}"
 	awk -F'=' -v k="$key" '$1 == k {
 		v = substr($0, length(k) + 2)
 		gsub(/\\n/, "\n", v)
 		print v
 	}' "$MOCK_UCI_FILE"
+elif [ "$cmd" = "set" ] && [ -n "${MOCK_UCI_FILE:-}" ]; then
+	key="${arg%%=*}"
+	val="${arg#*=}"
+	key="${key#cfip.main.}"
+	esc="$(printf '%s' "$val" | awk '{ gsub(/\r/,""); printf "%s%s", (NR>1?"\\n":""), $0 }')"
+	tmp="${MOCK_UCI_FILE}.tmp.$$"
+	touch "$MOCK_UCI_FILE"
+	awk -F'=' -v k="$key" '$1 != k' "$MOCK_UCI_FILE" > "$tmp"
+	printf '%s=%s\n' "$key" "$esc" >> "$tmp"
+	mv "$tmp" "$MOCK_UCI_FILE"
+elif [ "$cmd" = "commit" ]; then
+	exit 0
 fi
 EOF
 chmod +x "$TMP_TEST_DIR/bin/uci"
@@ -238,28 +250,24 @@ if ! cfip_format_results "$VALID_CSV" 5 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$T
 	echo "FAIL Test 5: cfip_format_results failed on valid CSV"
 	exit 1
 fi
-# Rank 1 must be 40.61 MB/s with lower latency 190ms (172.64.78.31)
 FIRST_LINE="$(head -n 1 "$TMP_TEST_DIR/fmt.txt")"
 if [ "$FIRST_LINE" != "172.64.78.31#SIN(新加坡):190ms | 40.61 MB/s" ]; then
 	echo "FAIL Test 5: expected 172.64.78.31 (40.61 MB/s, 190ms) ranked 1st, got: $FIRST_LINE"
 	cat "$TMP_TEST_DIR/fmt.txt"
 	exit 1
 fi
-# Rank 2 must be 40.61 MB/s with latency 264ms (172.64.78.30)
 SECOND_LINE="$(sed -n '2p' "$TMP_TEST_DIR/fmt.txt")"
 if [ "$SECOND_LINE" != "172.64.78.30#SIN(新加坡):264ms | 40.61 MB/s" ]; then
 	echo "FAIL Test 5: expected 172.64.78.30 (40.61 MB/s, 264ms) ranked 2nd, got: $SECOND_LINE"
 	cat "$TMP_TEST_DIR/fmt.txt"
 	exit 1
 fi
-# Rank 3 must be 25.93 MB/s (172.64.78.141)
 THIRD_LINE="$(sed -n '3p' "$TMP_TEST_DIR/fmt.txt")"
 if [ "$THIRD_LINE" != "172.64.78.141#DUB(都柏林):231ms | 25.93 MB/s" ]; then
 	echo "FAIL Test 5: expected 172.64.78.141 ranked 3rd, got: $THIRD_LINE"
 	cat "$TMP_TEST_DIR/fmt.txt"
 	exit 1
 fi
-# Rank 5 must be 9.34 MB/s (172.64.78.107)
 LAST_LINE="$(sed -n '5p' "$TMP_TEST_DIR/fmt.txt")"
 if [ "$LAST_LINE" != "172.64.78.107#DUB(都柏林):217ms | 9.34 MB/s" ]; then
 	echo "FAIL Test 5: expected lowest speed 9.34 MB/s ranked 5th, got: $LAST_LINE"
@@ -460,3 +468,22 @@ if [ "$(wc -l < "$MERGED_CSV" | tr -d ' ')" != "5" ]; then
 	exit 1
 fi
 echo "PASS Test 12: /24 subnet expansion & deduplicated CSV merge"
+
+# Test 13: Auto-save newly discovered golden /24 subnets to UCI custom_ips (deduplicated)
+printf 'custom_ips=103.31.4.0/24\n' > "$MOCK_UCI_FILE"
+RES_JSON="$TMP_TEST_DIR/fmt.json"
+cfip_save_discovered_subnets "$RES_JSON" 50
+SAVED_IPS="$(cfip_uci_get custom_ips '')"
+if ! printf '%s\n' "$SAVED_IPS" | grep -qxF "103.31.4.0/24" || \
+   ! printf '%s\n' "$SAVED_IPS" | grep -qxF "172.64.78.0/24"; then
+	echo "FAIL Test 13a: expected both existing 103.31.4.0/24 and new 172.64.78.0/24"
+	printf '%s\n' "$SAVED_IPS"
+	exit 1
+fi
+SAVED_CNT="$(printf '%s\n' "$SAVED_IPS" | wc -l | tr -d ' ')"
+if [ "$SAVED_CNT" != "2" ]; then
+	echo "FAIL Test 13b: expected exactly 2 deduplicated /24 subnets, got $SAVED_CNT"
+	printf '%s\n' "$SAVED_IPS"
+	exit 1
+fi
+echo "PASS Test 13: auto-save discovered golden /24 subnets to custom_ips"
