@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Mon Dec  7 15:30:42 UTC 2026
+Generated on: Tue Dec  8 08:38:37 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -1658,6 +1658,7 @@ config cfip 'main'
 	option verify_domain ''
 	option verify_ws '1'
 	option auto_expand_24 '1'
+	option auto_save_24 '0'
 	option speed_url 'https://speed.cloudflare.com/__down?bytes=50000000'
 	option threads '200'
 	option min_latency '1'
