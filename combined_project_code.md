@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 09:05:14 UTC 2026
+Generated on: Tue Dec  8 09:05:36 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2329,7 +2329,7 @@ if [ "$(wc -l < "$FALLBACK_OUT" | tr -d ' ')" -lt "10" ]; then
 fi
 echo "PASS Test 8: official Cloudflare ips-v4 live sync & offline fallback"
 
-# Test 9: cfst HTTPing + cfcolo sanitization & argument forwarding
+# Test 9: cfst HTTPing + cfcolo sanitization + Pass 1 (-dd, no -sl) vs Pass 2 (full scan)
 MOCK_CFST="$TMP_TEST_DIR/bin/mock_cfst"
 ARGS_LOG="$TMP_TEST_DIR/cfst_args.txt"
 cat > "$MOCK_CFST" <<'EOF'
@@ -2348,16 +2348,26 @@ EOF
 chmod +x "$MOCK_CFST"
 export CFST_ARGS_LOG="$ARGS_LOG"
 
-if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_out.csv" "$MOCK_CFST" 100 1 250 0 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 " nrt, sin , sjc "; then
-	echo "FAIL Test 9: cfip_probe_cfst failed"
+if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_p1.csv" "$MOCK_CFST" 100 1 250 5 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 " nrt, sin , sjc " 0 1; then
+	echo "FAIL Test 9a: cfip_probe_cfst Pass 1 (-dd) failed"
 	exit 1
 fi
-if ! grep -qxF -- "-httping" "$ARGS_LOG" || ! grep -qxF -- "NRT,SIN,SJC" "$ARGS_LOG"; then
-	echo "FAIL Test 9: missing sanitized -httping or -cfcolo args"
+if ! grep -qxF -- "-dd" "$ARGS_LOG" || grep -qxF -- "-sl" "$ARGS_LOG" || ! grep -qxF -- "-httping" "$ARGS_LOG" || ! grep -qxF -- "NRT,SIN,SJC" "$ARGS_LOG"; then
+	echo "FAIL Test 9a: Pass 1 should pass -dd, -httping, NRT,SIN,SJC and omit -sl"
 	cat "$ARGS_LOG"
 	exit 1
 fi
-echo "PASS Test 9: cfst -httping and -cfcolo sanitization"
+
+if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_p2.csv" "$MOCK_CFST" 100 1 250 5 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 " nrt, sin , sjc " 0 0; then
+	echo "FAIL Test 9b: cfip_probe_cfst Pass 2 (full scan) failed"
+	exit 1
+fi
+if grep -qxF -- "-dd" "$ARGS_LOG" || ! grep -qxF -- "-sl" "$ARGS_LOG" || ! grep -qxF -- "-dn" "$ARGS_LOG"; then
+	echo "FAIL Test 9b: Pass 2 should omit -dd and pass -sl and -dn"
+	cat "$ARGS_LOG"
+	exit 1
+fi
+echo "PASS Test 9: cfst Pass 1 (-dd latency-only) & Pass 2 (full scan) args"
 
 # Test 10: Log auto-clears when size exceeds CFIP_MAX_LOG_BYTES
 export CFIP_MAX_LOG_BYTES=100
