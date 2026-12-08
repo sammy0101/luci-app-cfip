@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 09:24:34 UTC 2026
+Generated on: Tue Dec  8 09:24:59 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2532,6 +2532,18 @@ if grep -q "1.1.1.1" "$DD_CSV" || ! grep -q "1.0.0.1" "$DD_CSV" || ! grep -q "10
 	exit 1
 fi
 echo "PASS Test 14: Pass 1 (-dd) domain/WS 403 pre-filter preserves 0.00 MB/s rows"
+
+# Test 15: Pre-expand saved /24 CIDRs in Pass 1 while leaving broader CIDRs (/13) intact
+PRE_IN="$TMP_TEST_DIR/pre_in.txt"
+PRE_OUT="$TMP_TEST_DIR/pre_out.txt"
+printf '104.16.0.0/13\n172.65.90.0/24\n1.1.1.1\n' > "$PRE_IN"
+cfip_pre_expand_saved_24 "$PRE_IN" "$PRE_OUT" 16
+if [ "$(wc -l < "$PRE_OUT" | tr -d ' ')" != "256" ] || ! grep -qxF "104.16.0.0/13" "$PRE_OUT" || ! grep -qxF "172.65.90.254" "$PRE_OUT"; then
+	echo "FAIL Test 15: expected /13 + 254 IPs + 1.1.1.1 = 256 lines"
+	wc -l "$PRE_OUT"
+	exit 1
+fi
+echo "PASS Test 15: pre-expand saved /24 CIDRs in Pass 1"
 
 ````
 
