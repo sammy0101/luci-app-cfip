@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Tue Dec  8 09:09:20 UTC 2026
+Generated on: Tue Dec  8 09:09:40 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2485,6 +2485,25 @@ if [ "$SAVED_CNT" != "2" ]; then
 	exit 1
 fi
 echo "PASS Test 13: auto-save discovered golden /24 subnets to custom_ips"
+
+# Test 14: Pass 1 (-dd) domain/WS check keeps 0.00 MB/s rows when filter_zero=0 and rejects 403
+DD_CSV="$TMP_TEST_DIR/dd.csv"
+cat > "$DD_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+1.1.1.1,4,4,0.00%,20.00,0.00,
+1.0.0.1,4,4,0.00%,35.00,0.00,
+104.16.1.1,4,4,0.00%,45.00,0.00,
+EOF
+if ! cfip_verify_domain_csv "$DD_CSV" "https://ws.example.com/ws" 1 10 0 "" 0 16 40; then
+	echo "FAIL Test 14: Pass 1 -dd domain verification failed"
+	exit 1
+fi
+if grep -q "1.1.1.1" "$DD_CSV" || ! grep -q "1.0.0.1" "$DD_CSV" || ! grep -q "104.16.1.1" "$DD_CSV"; then
+	echo "FAIL Test 14: expected 1.1.1.1 (403) rejected and 0.00 MB/s Pass 1 rows (1.0.0.1, 104.16.1.1) kept"
+	cat "$DD_CSV"
+	exit 1
+fi
+echo "PASS Test 14: Pass 1 (-dd) domain/WS 403 pre-filter preserves 0.00 MB/s rows"
 
 ````
 
