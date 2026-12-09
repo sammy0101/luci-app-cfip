@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 10:21:26 UTC 2026
+Generated on: Wed Dec  9 10:54:54 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -1826,6 +1826,7 @@ config cfip 'main'
 	option cfst_bin '/usr/bin/cfst'
 	option cfst_arch 'amd64'
 	option httping '0'
+	option colo_mode 'blacklist'
 	option cfcolo ''
 	option verify_domain ''
 	option verify_ws '1'
