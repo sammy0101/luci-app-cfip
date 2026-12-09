@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 10:55:18 UTC 2026
+Generated on: Wed Dec  9 10:55:54 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -548,8 +548,29 @@ exit 0
 ````sh
 #!/bin/sh
 
+CFIP_GLOBAL_COLOS="HKG,MFM,TPE,KHH,NRT,KIX,FUK,OKA,ICN,SIN,KUL,JHB,KCH,BKK,CNX,URT,MNL,CEB,CRK,CGY,CGK,DPS,JOG,MLG,HAN,SGN,DAD,PNH,VTE,BWN,GUM,ULN,DEL,BOM,BLR,MAA,HYD,CCU,AMD,PNQ,COK,CNN,CJB,IXC,JAI,LKO,PAT,BBI,AGR,KNU,NAG,BDQ,UDR,AIP,LUH,JRG,TEZ,DAC,CGP,CMB,MLE,KTM,PBH,ISB,KHI,LHE,NQZ,FRU,DYU,PKX,SHA,CAN,SZX,FUO,FOC,HAK,SJW,TNA,TAO,KHN,KWE,HGH,CZX,KMG,CGO,TYN,CSX,DLC,CKG,XFN,JXG,XIY,TEN,HYN,ACX,LYA,AVA,LHW,WUH,CGD,SJC,LAX,SFO,SMF,SAN,SEA,PDX,LAS,PHX,DEN,SLC,ABQ,HNL,ANC,ORD,DFW,IAH,AUS,SAT,OKC,MCI,STL,OMA,MSP,FSD,MEM,BNA,IAD,EWR,JFK,BOS,PHL,PIT,CLE,CMH,CVG,DTW,IND,CLT,RDU,ATL,MIA,TPA,JAX,TLH,BGR,ORF,RIC,YYZ,YUL,YVR,YYC,YWG,YXE,YHZ,MEX,GDL,QRO,MTY,GUA,SJU,KIN,SDQ,STI,BGI,LHR,MAN,DUB,AMS,BRU,LUX,CDG,LYS,MRS,BOD,FRA,MUC,DUS,TXL,HAM,STR,ZRH,GVA,VIE,BTS,PRG,WAW,WRO,BUD,OTP,SOF,BEG,ZAG,LJU,SKP,TIA,PRN,ATH,SKG,MAD,BCN,LIS,MXP,FCO,PMO,MLA,LCA,CPH,ARN,GOT,OSL,HEL,KEF,TLL,RIX,VNO,KBP,KIV,IST,ADB,TBS,ALA,AKX,DME,LED,MSQ,GRU,GIG,VCP,BSB,CNF,CWB,POA,FLN,FOR,REC,SSA,BEL,MAO,GYN,VIX,CGB,PMW,UDI,RAO,SJP,SJK,SOD,QWJ,ARU,CFC,XAP,JOI,NVT,JDO,CAW,EZE,COR,NQN,SCL,ARI,ASU,BOG,MDE,CLO,BAQ,LIM,UIO,GYE,LPB,PTY,SJO,TGU,SAP,GEO,PBM,POS,GND,DXB,DOH,BAH,KWI,MCT,DMM,RUH,JED,AMM,BEY,TLV,HFA,ZDM,BGW,BSR,EBL,ISU,NJF,XNH,GYD,LLK,EVN,JNB,CPT,DUR,GBE,WDH,HRE,MPM,LUN,LLW,TNR,MRU,RUN,NBO,MBA,DAR,KGL,EBB,ADD,JIB,CAI,ALG,ORN,AAE,CZL,TUN,ACC,LOS,DKR,ABJ,ASK,OUA,DLA,FIH,LAD,SYD,MEL,BNE,PER,ADL,CBR,HBA,AKL,CHC,SUV,PPT,NOU"
+
 cfip_sanitize_cfcolo() {
 	printf '%s' "$1" | awk '{ s = toupper($0); gsub(/[^A-Z,]/, "", s); gsub(/,,*/, ",", s); gsub(/^,|,$/, "", s); printf "%s", s }'
+}
+
+cfip_build_cfcolo_from_blacklist() {
+	local bl="$1"
+	awk -v global="$CFIP_GLOBAL_COLOS" -v block="$bl" '
+	BEGIN {
+		nb = split(block, b, ",")
+		for (i = 1; i <= nb; i++) {
+			if (b[i] != "") bad[b[i]] = 1
+		}
+		ng = split(global, g, ",")
+		out = ""
+		for (j = 1; j <= ng; j++) {
+			if (g[j] != "" && !(g[j] in bad)) {
+				out = (out == "") ? g[j] : (out "," g[j])
+			}
+		}
+		printf "%s", out
+	}'
 }
 
 cfip_sample_candidates_from_sources() {
@@ -680,11 +701,20 @@ cfip_probe_cfst() {
 	local cfcolo="${11:-}"
 	local has_verify="${12:-0}"
 	local disable_dl="${13:-0}"
-	local test_dn cfst_log cfst_rc last_line
+	local colo_mode="${14:-whitelist}"
+	local test_dn cfst_log cfst_rc last_line effective_cfcolo colo_desc
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
+	effective_cfcolo="$cfcolo"
+	colo_desc="all"
 	if [ -n "$cfcolo" ]; then
 		httping="1"
+		if [ "$colo_mode" = "blacklist" ]; then
+			effective_cfcolo="$(cfip_build_cfcolo_from_blacklist "$cfcolo")"
+			colo_desc="blacklist(${cfcolo})"
+		else
+			colo_desc="whitelist(${cfcolo})"
+		fi
 	fi
 
 	set -- -f "$source_file" -n "$threads" -tl "$max_latency" -url "$speed_url" -o "$raw_csv"
@@ -694,7 +724,7 @@ cfip_probe_cfst() {
 
 	if [ "$disable_dl" = "1" ]; then
 		set -- "$@" -dd
-		cfip_log INFO "Running CloudflareST (Pass 1 latency-only -dd): $cfst_bin -n $threads -tll $min_latency -tl $max_latency httping=$httping cfcolo=${cfcolo:-all} (direct=$CFIP_DIRECT_ACTIVE)"
+		cfip_log INFO "Running CloudflareST (Pass 1 latency-only -dd): $cfst_bin -n $threads -tll $min_latency -tl $max_latency httping=$httping colo=$colo_desc (direct=$CFIP_DIRECT_ACTIVE)"
 	else
 		if [ "$has_verify" = "1" ]; then
 			test_dn=$((top_n * 2 + 20))
@@ -707,13 +737,13 @@ cfip_probe_cfst() {
 		if awk -v s="$min_speed" 'BEGIN{exit (s+0 > 0) ? 0 : 1}'; then
 			set -- "$@" -sl "$min_speed"
 		fi
-		cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping cfcolo=${cfcolo:-all} (direct=$CFIP_DIRECT_ACTIVE)"
+		cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping colo=$colo_desc (direct=$CFIP_DIRECT_ACTIVE)"
 	fi
 
 	if [ "$httping" = "1" ]; then
 		set -- "$@" -httping
-		if [ -n "$cfcolo" ]; then
-			set -- "$@" -cfcolo "$cfcolo"
+		if [ -n "$effective_cfcolo" ]; then
+			set -- "$@" -cfcolo "$effective_cfcolo"
 		fi
 	fi
 
@@ -743,6 +773,7 @@ cfip_probe_curl() {
 	local direct_connect="${8:-1}"
 	local wan_dev="${9:-}"
 	local cfcolo="${10:-}"
+	local colo_mode="${11:-whitelist}"
 	local sample_file="${raw_csv}.samples.$$"
 	local tmp_unsorted="${raw_csv}.unsorted.$$"
 	local hdr_tmp="${raw_csv}.hdr.$$"
@@ -764,7 +795,7 @@ cfip_probe_curl() {
 	cfip_sample_candidates_from_sources "$source_file" "$sample_file" 48
 	: > "$tmp_unsorted"
 
-	cfip_log INFO "Running built-in curl probe against $(wc -l < "$sample_file") candidates (host=$host, cfcolo=${cfcolo:-all}, direct=$direct_connect, wan=${wan_dev:-auto})"
+	cfip_log INFO "Running built-in curl probe against $(wc -l < "$sample_file") candidates (host=$host, colo_mode=$colo_mode, cfcolo=${cfcolo:-all}, direct=$direct_connect, wan=${wan_dev:-auto})"
 
 	while IFS= read -r ip; do
 		[ -z "$ip" ] && continue
@@ -799,10 +830,16 @@ cfip_probe_curl() {
 		fi
 
 		if [ -n "$cfcolo" ]; then
-			case ",${cfcolo}," in
-				*,"${ray_colo}",*) ;;
-				*) continue ;;
-			esac
+			if [ "$colo_mode" = "blacklist" ]; then
+				case ",${cfcolo}," in
+					*,"${ray_colo}",*) continue ;;
+				esac
+			else
+				case ",${cfcolo}," in
+					*,"${ray_colo}",*) ;;
+					*) continue ;;
+				esac
+			fi
 		fi
 
 		case "$code" in
@@ -895,7 +932,10 @@ cfip_verify_domain_csv() {
 
 	local out_csv="${raw_csv}.verified.$$"
 	local line_no=0 kept=0 checked=0 rejected=0
-	local line ip spd resolve_ip code
+	local line ip spd resolve_ip code check_label
+
+	check_label="domain"
+	[ "$verify_ws" = "1" ] && check_label="domain/WS"
 
 	cfip_log INFO "Verifying candidates against custom domain: $verify_url (ws_upgrade=$verify_ws, filter_zero=$filter_zero)"
 
@@ -952,10 +992,11 @@ cfip_verify_domain_csv() {
 			101|2*|3*|400|404|405|426)
 				printf '%s\n' "$line" >> "$out_csv"
 				kept=$((kept + 1))
+				cfip_log INFO "Passed $ip during $check_label check (HTTP $code on $verify_url)"
 				;;
 			*)
 				rejected=$((rejected + 1))
-				cfip_log WARN "Rejected $ip during domain/WS check (HTTP $code on $verify_url)"
+				cfip_log WARN "Rejected $ip during $check_label check (HTTP $code on $verify_url)"
 				;;
 		esac
 	done < "$raw_csv"
@@ -1105,24 +1146,100 @@ cfip_format_results() {
 
 	awk -F',' -v max_n="$top_n" -v fz="$filter_zero" '
 	BEGIN {
-		city["HKG"]="香港"; city["TPE"]="台北"; city["KHH"]="高雄"; city["MFM"]="澳門"
+		# Asia Pacific
+		city["HKG"]="香港"; city["MFM"]="澳門"; city["TPE"]="台北"; city["KHH"]="高雄"
 		city["NRT"]="東京"; city["KIX"]="大阪"; city["FUK"]="福岡"; city["OKA"]="沖繩"
-		city["ICN"]="首爾"; city["SIN"]="新加坡"; city["KUL"]="吉隆坡"; city["BKK"]="曼谷"
-		city["MNL"]="馬尼拉"; city["CGK"]="雅加達"; city["HAN"]="河內"; city["SGN"]="胡志明市"
-		city["DEL"]="新德里"; city["BOM"]="孟買"; city["MAA"]="清奈"; city["DXB"]="杜拜"
-		city["DOH"]="杜哈"; city["SJC"]="聖荷西"; city["LAX"]="洛杉磯"; city["SEA"]="西雅圖"
-		city["SFO"]="舊金山"; city["ORD"]="芝加哥"; city["DFW"]="達拉斯"; city["IAH"]="休士頓"
-		city["IAD"]="華盛頓"; city["EWR"]="紐瓦克"; city["JFK"]="紐約"; city["BOS"]="波士頓"
-		city["ATL"]="亞特蘭大"; city["MIA"]="邁阿密"; city["DEN"]="丹佛"; city["PHX"]="鳳凰城"
-		city["LAS"]="拉斯維加斯"; city["YYZ"]="多倫多"; city["YVR"]="溫哥華"; city["YUL"]="蒙特婁"
-		city["LHR"]="倫敦"; city["MAN"]="曼徹斯特"; city["FRA"]="法蘭克福"; city["MUC"]="慕尼黑"
-		city["DUS"]="杜塞道夫"; city["AMS"]="阿姆斯特丹"; city["CDG"]="巴黎"; city["MRS"]="馬賽"
-		city["MAD"]="馬德里"; city["BCN"]="巴塞隆納"; city["MXP"]="米蘭"; city["FCO"]="羅馬"
-		city["ZRH"]="蘇黎世"; city["VIE"]="維也納"; city["WAW"]="華沙"; city["PRG"]="布拉格"
-		city["ARN"]="斯德哥爾摩"; city["CPH"]="哥本哈根"; city["OSL"]="奧斯陸"; city["HEL"]="赫爾辛基"
-		city["DUB"]="都柏林"; city["IST"]="伊斯坦堡"; city["SYD"]="雪梨"; city["MEL"]="墨爾本"
-		city["BNE"]="布里斯本"; city["PER"]="伯斯"; city["AKL"]="奧克蘭"; city["GRU"]="聖保羅"
-		city["JNB"]="約翰尼斯堡"
+		city["ICN"]="首爾"; city["SIN"]="新加坡"; city["KUL"]="吉隆坡"; city["JHB"]="新山"
+		city["KCH"]="古晉"; city["BKK"]="曼谷"; city["CNX"]="清邁"; city["URT"]="素叻他尼"
+		city["MNL"]="馬尼拉"; city["CEB"]="宿霧"; city["CRK"]="克拉克"; city["CGY"]="卡加延德奧羅"
+		city["CGK"]="雅加達"; city["DPS"]="峇里島"; city["JOG"]="日惹"; city["MLG"]="瑪琅"
+		city["HAN"]="河內"; city["SGN"]="胡志明市"; city["DAD"]="峴港"; city["PNH"]="金邊"
+		city["VTE"]="永珍"; city["BWN"]="斯里巴加灣"; city["GUM"]="關島"; city["ULN"]="烏蘭巴托"
+		city["DEL"]="新德里"; city["BOM"]="孟買"; city["BLR"]="班加羅爾"; city["MAA"]="清奈"
+		city["HYD"]="海得拉巴"; city["CCU"]="加爾各答"; city["AMD"]="艾哈邁達巴德"; city["PNQ"]="浦那"
+		city["COK"]="柯枝"; city["CNN"]="坎努爾"; city["CJB"]="哥印拜陀"; city["IXC"]="昌迪加爾"
+		city["JAI"]="齋浦爾"; city["LKO"]="勒克瑙"; city["PAT"]="巴特那"; city["BBI"]="布巴內什瓦爾"
+		city["AGR"]="阿格拉"; city["KNU"]="坎普爾"; city["NAG"]="那格浦爾"; city["BDQ"]="巴羅達"
+		city["UDR"]="烏代浦"; city["AIP"]="賈朗達爾"; city["LUH"]="盧迪亞納"; city["JRG"]="桑巴爾普爾"
+		city["TEZ"]="提茲普爾"; city["DAC"]="達卡"; city["CGP"]="吉大港"; city["CMB"]="可倫坡"
+		city["MLE"]="馬列"; city["KTM"]="加德滿都"; city["PBH"]="廷布"; city["ISB"]="伊斯蘭馬巴德"
+		city["KHI"]="喀拉蚩"; city["LHE"]="拉合爾"; city["NQZ"]="阿斯塔納"; city["FRU"]="比什凱克"
+		city["DYU"]="杜尚別"; city["PKX"]="北京"; city["SHA"]="上海"; city["CAN"]="廣州"
+		city["SZX"]="深圳"; city["FUO"]="佛山"; city["FOC"]="福州"; city["HAK"]="海口"
+		city["SJW"]="衡水"; city["TNA"]="濟南"; city["TAO"]="青島"; city["KHN"]="南昌"
+		city["KWE"]="貴陽"; city["HGH"]="紹興"; city["CZX"]="常州"; city["KMG"]="昆明"
+		city["CGO"]="鄭州"; city["TYN"]="陽泉"; city["CSX"]="長沙"; city["DLC"]="大連"
+		city["CKG"]="重慶"; city["XFN"]="襄陽"; city["JXG"]="嘉興"; city["XIY"]="寶雞"
+		city["TEN"]="銅仁"; city["HYN"]="台州"; city["ACX"]="興義"; city["LYA"]="洛陽"
+		city["AVA"]="安順"; city["LHW"]="蘭州"; city["WUH"]="武漢"; city["CGD"]="常德"
+		# North America
+		city["SJC"]="聖荷西"; city["LAX"]="洛杉磯"; city["SFO"]="舊金山"; city["SMF"]="沙加緬度"
+		city["SAN"]="聖地牙哥"; city["SEA"]="西雅圖"; city["PDX"]="波特蘭"; city["LAS"]="拉斯維加斯"
+		city["PHX"]="鳳凰城"; city["DEN"]="丹佛"; city["SLC"]="鹽湖城"; city["ABQ"]="阿爾伯克基"
+		city["HNL"]="檀香山"; city["ANC"]="安克拉治"; city["ORD"]="芝加哥"; city["DFW"]="達拉斯"
+		city["IAH"]="休士頓"; city["AUS"]="奧斯汀"; city["SAT"]="聖安東尼奧"; city["OKC"]="奧克拉荷馬市"
+		city["MCI"]="堪薩斯城"; city["STL"]="聖路易斯"; city["OMA"]="奧馬哈"; city["MSP"]="明尼阿波利斯"
+		city["FSD"]="蘇福爾斯"; city["MEM"]="孟菲斯"; city["BNA"]="納許維爾"; city["IAD"]="華盛頓"
+		city["EWR"]="紐瓦克"; city["JFK"]="紐約"; city["BOS"]="波士頓"; city["PHL"]="費城"
+		city["PIT"]="匹茲堡"; city["CLE"]="克里夫蘭"; city["CMH"]="哥倫布"; city["CVG"]="辛辛那提"
+		city["DTW"]="底特律"; city["IND"]="印第安納波利斯"; city["CLT"]="夏洛特"; city["RDU"]="羅利達勒姆"
+		city["ATL"]="亞特蘭大"; city["MIA"]="邁阿密"; city["TPA"]="坦帕"; city["JAX"]="傑克遜維爾"
+		city["TLH"]="塔拉哈西"; city["BGR"]="班戈"; city["ORF"]="諾福克"; city["RIC"]="里奇蒙"
+		city["YYZ"]="多倫多"; city["YUL"]="蒙特婁"; city["YVR"]="溫哥華"; city["YYC"]="卡加利"
+		city["YWG"]="溫尼伯"; city["YXE"]="薩斯卡通"; city["YHZ"]="哈利法克斯"; city["MEX"]="墨西哥城"
+		city["GDL"]="瓜達拉哈拉"; city["QRO"]="克雷塔羅"; city["MTY"]="蒙特雷"; city["GUA"]="瓜地馬拉市"
+		city["SJU"]="聖胡安"; city["KIN"]="京斯敦"; city["SDQ"]="聖多明哥"; city["STI"]="聖地牙哥(多)"
+		city["BGI"]="布里奇敦"
+		# Europe
+		city["LHR"]="倫敦"; city["MAN"]="曼徹斯特"; city["DUB"]="都柏林"; city["AMS"]="阿姆斯特丹"
+		city["BRU"]="布魯塞爾"; city["LUX"]="盧森堡"; city["CDG"]="巴黎"; city["LYS"]="里昂"
+		city["MRS"]="馬賽"; city["BOD"]="波爾多"; city["FRA"]="法蘭克福"; city["MUC"]="慕尼黑"
+		city["DUS"]="杜塞道夫"; city["TXL"]="柏林"; city["HAM"]="漢堡"; city["STR"]="斯圖加特"
+		city["ZRH"]="蘇黎世"; city["GVA"]="日內瓦"; city["VIE"]="維也納"; city["BTS"]="布拉提斯拉瓦"
+		city["PRG"]="布拉格"; city["WAW"]="華沙"; city["WRO"]="弗羅茨瓦夫"; city["BUD"]="布達佩斯"
+		city["OTP"]="布加勒斯特"; city["SOF"]="索菲亞"; city["BEG"]="貝爾格萊德"; city["ZAG"]="薩格勒布"
+		city["LJU"]="盧比安納"; city["SKP"]="斯科普里"; city["TIA"]="地拉那"; city["PRN"]="普里斯提納"
+		city["ATH"]="雅典"; city["SKG"]="塞薩洛尼基"; city["MAD"]="馬德里"; city["BCN"]="巴塞隆納"
+		city["LIS"]="里斯本"; city["MXP"]="米蘭"; city["FCO"]="羅馬"; city["PMO"]="巴勒莫"
+		city["MLA"]="瓦萊塔"; city["LCA"]="尼科西亞"; city["CPH"]="哥本哈根"; city["ARN"]="斯德哥爾摩"
+		city["GOT"]="哥德堡"; city["OSL"]="奧斯陸"; city["HEL"]="赫爾辛基"; city["KEF"]="雷克雅維克"
+		city["TLL"]="塔林"; city["RIX"]="里加"; city["VNO"]="維爾紐斯"; city["KBP"]="基輔"
+		city["KIV"]="基希涅夫"; city["IST"]="伊斯坦堡"; city["ADB"]="伊茲密爾"; city["TBS"]="第比利斯"
+		city["ALA"]="阿拉木圖"; city["AKX"]="阿克托貝"; city["DME"]="莫斯科"; city["LED"]="聖彼得堡"
+		city["MSQ"]="明斯克"
+		# Latin America & Caribbean
+		city["GRU"]="聖保羅"; city["GIG"]="里約熱內盧"; city["VCP"]="坎皮納斯"; city["BSB"]="巴西利亞"
+		city["CNF"]="貝洛奧里藏特"; city["CWB"]="庫里提巴"; city["POA"]="阿雷格里港"; city["FLN"]="弗洛里亞諾波利斯"
+		city["FOR"]="福塔雷薩"; city["REC"]="勒西菲"; city["SSA"]="薩爾瓦多"; city["BEL"]="貝倫"
+		city["MAO"]="馬瑙斯"; city["GYN"]="戈亞尼亞"; city["VIX"]="維多利亞"; city["CGB"]="庫亞巴"
+		city["PMW"]="帕爾馬斯"; city["UDI"]="烏貝蘭迪亞"; city["RAO"]="里貝朗普雷圖"; city["SJP"]="聖若澤杜里奧普雷圖"
+		city["SJK"]="聖若澤杜斯坎普斯"; city["SOD"]="索羅卡巴"; city["QWJ"]="亞美利加納"; city["ARU"]="阿拉薩圖巴"
+		city["CFC"]="卡薩多爾"; city["XAP"]="沙佩科"; city["JOI"]="若因維利"; city["NVT"]="廷博"
+		city["JDO"]="北茹阿澤魯"; city["CAW"]="坎普斯"; city["EZE"]="布宜諾斯艾利斯"; city["COR"]="哥多華"
+		city["NQN"]="內烏肯"; city["SCL"]="聖地牙哥(智)"; city["ARI"]="阿里卡"; city["ASU"]="亞松森"
+		city["BOG"]="波哥大"; city["MDE"]="麥德林"; city["CLO"]="卡利"; city["BAQ"]="巴蘭基亞"
+		city["LIM"]="利馬"; city["UIO"]="基多"; city["GYE"]="瓜亞基爾"; city["LPB"]="拉巴斯"
+		city["PTY"]="巴拿馬城"; city["SJO"]="聖荷西(哥)"; city["TGU"]="德古西加巴"; city["SAP"]="聖佩德羅蘇拉"
+		city["GEO"]="喬治敦"; city["PBM"]="帕拉馬里博"; city["POS"]="西班牙港"; city["GND"]="聖喬治"
+		# Middle East & Africa
+		city["DXB"]="杜拜"; city["DOH"]="杜哈"; city["BAH"]="麥納瑪"; city["KWI"]="科威特城"
+		city["MCT"]="馬斯喀特"; city["DMM"]="達曼"; city["RUH"]="利雅德"; city["JED"]="吉達"
+		city["AMM"]="安曼"; city["BEY"]="貝魯特"; city["TLV"]="特拉維夫"; city["HFA"]="海法"
+		city["ZDM"]="拉馬拉"; city["BGW"]="巴格達"; city["BSR"]="巴斯拉"; city["EBL"]="艾比爾"
+		city["ISU"]="蘇萊曼尼亞"; city["NJF"]="納傑夫"; city["XNH"]="納西里耶"; city["GYD"]="巴庫"
+		city["LLK"]="阿斯塔拉"; city["EVN"]="葉里溫"; city["JNB"]="約翰尼斯堡"; city["CPT"]="開普敦"
+		city["DUR"]="德班"; city["GBE"]="嘉柏隆里"; city["WDH"]="溫荷克"; city["HRE"]="哈拉雷"
+		city["MPM"]="馬布多"; city["LUN"]="路沙卡"; city["LLW"]="里朗威"; city["TNR"]="安塔那那利佛"
+		city["MRU"]="路易港"; city["RUN"]="聖但尼"; city["NBO"]="奈洛比"; city["MBA"]="蒙巴薩"
+		city["DAR"]="三蘭港"; city["KGL"]="吉佳利"; city["EBB"]="坎帕拉"; city["ADD"]="阿迪斯阿貝巴"
+		city["JIB"]="吉布地"; city["CAI"]="開羅"; city["ALG"]="阿爾及爾"; city["ORN"]="瓦赫蘭"
+		city["AAE"]="安納巴"; city["CZL"]="君士坦丁"; city["TUN"]="突尼斯"; city["ACC"]="阿克拉"
+		city["LOS"]="拉哥斯"; city["DKR"]="達卡"; city["ABJ"]="阿比讓"; city["ASK"]="雅穆蘇克羅"
+		city["OUA"]="瓦加杜古"; city["DLA"]="杜阿拉"; city["FIH"]="金夏沙"; city["LAD"]="羅安達"
+		# Oceania
+		city["SYD"]="雪梨"; city["MEL"]="墨爾本"; city["BNE"]="布里斯本"; city["PER"]="伯斯"
+		city["ADL"]="阿德萊德"; city["CBR"]="坎培拉"; city["HBA"]="荷巴特"; city["AKL"]="奧克蘭"
+		city["CHC"]="基督城"; city["SUV"]="蘇瓦"; city["PPT"]="大溪地"; city["NOU"]="努美阿"
 	}
 	NR == 1 { next }
 	{
@@ -1242,7 +1359,7 @@ cfip_run_probe() {
 	local out_json="$3"
 
 	local probe_mode cfst_bin threads min_latency max_latency min_speed filter_zero speed_url top_n out_format
-	local direct_connect direct_nft wan_dev httping cfcolo verify_domain verify_ws auto_expand auto_save has_verify
+	local direct_connect direct_nft wan_dev httping colo_mode cfcolo verify_domain verify_ws auto_expand auto_save has_verify
 	probe_mode="$(cfip_uci_get probe_mode 'auto')"
 	cfst_bin="$(cfip_uci_get cfst_bin '/usr/bin/cfst')"
 	threads="$(cfip_uci_get threads '200')"
@@ -1256,6 +1373,7 @@ cfip_run_probe() {
 	direct_connect="$(cfip_uci_get direct_connect '1')"
 	direct_nft="$(cfip_uci_get direct_nft_bypass '1')"
 	httping="$(cfip_uci_get httping '0')"
+	colo_mode="$(cfip_uci_get colo_mode 'whitelist')"
 	cfcolo="$(cfip_uci_get cfcolo '')"
 	verify_domain="$(cfip_uci_get verify_domain '')"
 	verify_ws="$(cfip_uci_get verify_ws '1')"
@@ -1288,22 +1406,22 @@ cfip_run_probe() {
 		cfst)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" && ok=0
+				cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode" && ok=0
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
 				ok=1
 			fi
 			;;
 		curl)
-			cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" && ok=0
+			cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" "$colo_mode" && ok=0
 			;;
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" && ok=0
+				cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode" && ok=0
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
-				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" && ok=0
+				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" "$colo_mode" && ok=0
 			fi
 			;;
 	esac
@@ -1312,7 +1430,7 @@ cfip_run_probe() {
 	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ]; then
 		if [ "$has_verify" = "1" ]; then
 			cfip_dedup_by_24 "$raw_csv"
-			cfip_log INFO "Pass 1: running domain/WS 403 pre-filter across $(cfip_count_csv_rows "$raw_csv" 0) unique /24 subnets (no limit)"
+			cfip_log INFO "Pass 1: running domain/WS pre-filter across $(cfip_count_csv_rows "$raw_csv" 0) unique /24 subnets (ws_upgrade=$verify_ws)"
 			if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" 0 0 0; then
 				cfip_log ERROR "All Pass 1 candidates rejected by custom domain verification ($verify_domain)"
 				ok=1
@@ -1334,7 +1452,7 @@ cfip_run_probe() {
 				exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
 				cfip_log INFO "Pass 1 kept $pass1_cnt verified subnets; running Pass 2 full scan on $exp_total expanded IPs"
 
-				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0; then
+				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode"; then
 					mv "$raw_csv2" "$raw_csv"
 					cfip_log INFO "Pass 2 CloudflareST finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
 				else
@@ -1349,7 +1467,12 @@ cfip_run_probe() {
 	fi
 
 	if [ "$ok" -eq 0 ] && [ "$has_verify" = "1" ]; then
-		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero" 0 0; then
+		local pass2_ws="$verify_ws"
+		if [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ] && [ "$verify_ws" = "1" ]; then
+			pass2_ws="0"
+			cfip_log INFO "Pass 2: verifying candidates against domain without WebSocket Upgrade (already verified in Pass 1)"
+		fi
+		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$pass2_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero" 0 0; then
 			cfip_log ERROR "All candidates rejected by custom domain verification ($verify_domain)"
 			ok=1
 		fi
