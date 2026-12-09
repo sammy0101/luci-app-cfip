@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 14:18:35 UTC 2026
+Generated on: Wed Dec  9 14:19:20 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -732,6 +732,7 @@ cfip_probe_cfst() {
 	local has_verify="${12:-0}"
 	local disable_dl="${13:-0}"
 	local colo_mode="${14:-whitelist}"
+	local debug_file="${15:-}"
 	local test_dn cfst_log cfst_rc last_line effective_cfcolo colo_desc
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
@@ -767,7 +768,8 @@ cfip_probe_cfst() {
 		if awk -v s="$min_speed" 'BEGIN{exit (s+0 > 0) ? 0 : 1}'; then
 			set -- "$@" -sl "$min_speed"
 		fi
-		cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping colo=$colo_desc (direct=$CFIP_DIRECT_ACTIVE)"
+		[ -n "$debug_file" ] && set -- "$@" -debug
+		cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping colo=$colo_desc url=$speed_url (direct=$CFIP_DIRECT_ACTIVE)"
 	fi
 
 	if [ "$httping" = "1" ]; then
@@ -780,6 +782,10 @@ cfip_probe_cfst() {
 	cfst_log="${raw_csv}.cfst_log.$$"
 	"$cfst_bin" "$@" > "$cfst_log" 2>&1
 	cfst_rc=$?
+
+	if [ -n "$debug_file" ] && [ -s "$cfst_log" ]; then
+		tr '\r' '\n' < "$cfst_log" | grep '\[调试\]' | head -n 5 > "$debug_file" 2>/dev/null || true
+	fi
 
 	if [ "$cfst_rc" -ne 0 ] || [ ! -s "$raw_csv" ]; then
 		last_line="$(tr '\r' '\n' < "$cfst_log" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 3 | tr '\n' ' ' | sed 's/[[:space:]][[:space:]]*/ /g')"
@@ -1397,7 +1403,7 @@ cfip_run_probe() {
 	max_latency="$(cfip_uci_get max_latency '250')"
 	min_speed="$(cfip_uci_get min_speed '0')"
 	filter_zero="$(cfip_uci_get filter_zero_speed '1')"
-	speed_url="$(cfip_uci_get speed_url 'https://speed.cloudflare.com/__down?bytes=50000000')"
+	speed_url="$(cfip_get_speed_url)"
 	top_n="$(cfip_uci_get top_n '10')"
 	out_format="$(cfip_uci_get output_format 'ip_only')"
 	direct_connect="$(cfip_uci_get direct_connect '1')"
@@ -1422,6 +1428,7 @@ cfip_run_probe() {
 
 	local raw_csv="${CFIP_RUN_DIR}/probe_raw.$$.csv"
 	local pass1_src="${CFIP_RUN_DIR}/pass1_src.$$.txt"
+	local debug_out="${CFIP_RUN_DIR}/cfst_dbg.$$.log"
 	local ok=1 used_cfst=0 pass1_dd=0
 
 	if [ "$auto_expand" = "1" ]; then
@@ -1488,14 +1495,22 @@ cfip_run_probe() {
 					sleep "$pass2_delay"
 				fi
 
-				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode"; then
+				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
 					mv "$raw_csv2" "$raw_csv"
-					cfip_log INFO "Pass 2 CloudflareST finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
+					local p2_tot p2_ok
+					p2_tot="$(cfip_count_csv_rows "$raw_csv" 0)"
+					p2_ok="$(cfip_count_csv_rows "$raw_csv" 1)"
+					cfip_log INFO "Pass 2 CloudflareST finished: total_rows=$p2_tot, speed_ok_rows=$p2_ok"
+					if [ "$p2_ok" -eq 0 ] && [ -s "$debug_out" ]; then
+						local dbg_msg
+						dbg_msg="$(tr '\n' ' ' < "$debug_out" | sed 's/[[:space:]][[:space:]]*/ /g')"
+						cfip_log WARN "cfst debug details: $dbg_msg"
+					fi
 				else
 					cfip_log ERROR "Pass 2 full scan produced 0 valid IPs"
 					ok=1
 				fi
-				rm -f "$expand_src" "$raw_csv2"
+				rm -f "$expand_src" "$raw_csv2" "$debug_out"
 			else
 				ok=1
 			fi
@@ -1506,7 +1521,7 @@ cfip_run_probe() {
 		local nonzero_cnt
 		nonzero_cnt="$(cfip_count_csv_rows "$raw_csv" 1)"
 		if [ "$nonzero_cnt" -eq 0 ]; then
-			cfip_log ERROR "All $(cfip_count_csv_rows "$raw_csv" 0) candidates failed download speed test (0.00 MB/s; speed_url may be rate-limited or blocked)"
+			cfip_log ERROR "All $(cfip_count_csv_rows "$raw_csv" 0) candidates failed download speed test (0.00 MB/s; try switching speed_url_preset away from speed.cloudflare.com)"
 			ok=1
 		fi
 	fi
@@ -1528,13 +1543,13 @@ cfip_run_probe() {
 	fi
 
 	if [ "$ok" -ne 0 ]; then
-		rm -f "$raw_csv"
+		rm -f "$raw_csv" "$debug_out"
 		return 1
 	fi
 
 	cfip_format_results "$raw_csv" "$top_n" "$out_format" "$out_txt" "$out_json" "$filter_zero"
 	local fmt_rc=$?
-	rm -f "$raw_csv"
+	rm -f "$raw_csv" "$debug_out"
 
 	if [ "$fmt_rc" -eq 0 ] && [ "$auto_save" = "1" ]; then
 		cfip_save_discovered_subnets "$out_json" 0
