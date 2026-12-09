@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 10:54:54 UTC 2026
+Generated on: Wed Dec  9 10:55:18 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -1725,7 +1725,7 @@ case "$1" in
 			get_log)
 				content=""
 				if [ -f "$CFIP_LOG_FILE" ]; then
-					content="$(tail -n 120 "$CFIP_LOG_FILE" 2>/dev/null || true)"
+					content="$(tail -n 250 "$CFIP_LOG_FILE" 2>/dev/null || true)"
 				fi
 				json_init
 				json_add_string "log" "$content"
