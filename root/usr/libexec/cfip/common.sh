@@ -86,6 +86,20 @@ cfip_get_github_proxy() {
 	esac
 }
 
+cfip_get_speed_url() {
+	local preset custom
+	preset="$(cfip_uci_get speed_url_preset '')"
+	custom="$(cfip_uci_get speed_url 'https://speed.cloudflare.com/__down?bytes=99999999')"
+	case "$preset" in
+		""|custom)
+			printf '%s' "$custom"
+			;;
+		*)
+			printf '%s' "$preset"
+			;;
+	esac
+}
+
 cfip_detect_wan_dev() {
 	local iface dev
 	iface="$(cfip_uci_get direct_iface '')"
