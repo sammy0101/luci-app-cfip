@@ -49,47 +49,150 @@ var callClearLog = rpc.declare({
 	expect: {}
 });
 
+var AI_UNSUPPORTED_COLOS = [
+	'HKG', 'MFM', 'DME', 'LED', 'MSQ',
+	'PKX', 'SHA', 'CAN', 'SZX', 'FUO', 'FOC', 'HAK', 'SJW', 'TNA', 'TAO',
+	'KHN', 'KWE', 'HGH', 'CZX', 'KMG', 'CGO', 'TYN', 'CSX', 'DLC', 'CKG',
+	'XFN', 'JXG', 'XIY', 'TEN', 'HYN', 'ACX', 'LYA', 'AVA', 'LHW', 'WUH', 'CGD'
+];
+
 var COLO_GROUPS = [
 	{
-		region: '亞太地區',
+		region: '亞太地區（含台灣/日本/韓國/東南亞/南亞/港澳/中國大陸）',
 		items: [
-			['HKG', '香港'], ['TPE', '台北'], ['KHH', '高雄'], ['MFM', '澳門'],
+			['HKG', '香港'], ['MFM', '澳門'], ['TPE', '台北'], ['KHH', '高雄'],
 			['NRT', '東京'], ['KIX', '大阪'], ['FUK', '福岡'], ['OKA', '沖繩'],
-			['ICN', '首爾'], ['SIN', '新加坡'], ['KUL', '吉隆坡'], ['BKK', '曼谷'],
-			['MNL', '馬尼拉'], ['CGK', '雅加達'], ['HAN', '河內'], ['SGN', '胡志明市'],
-			['DEL', '新德里'], ['BOM', '孟買'], ['MAA', '清奈']
+			['ICN', '首爾'], ['SIN', '新加坡'], ['KUL', '吉隆坡'], ['JHB', '新山'],
+			['KCH', '古晉'], ['BKK', '曼谷'], ['CNX', '清邁'], ['URT', '素叻他尼'],
+			['MNL', '馬尼拉'], ['CEB', '宿霧'], ['CRK', '克拉克'], ['CGY', '卡加延德奧羅'],
+			['CGK', '雅加達'], ['DPS', '峇里島'], ['JOG', '日惹'], ['MLG', '瑪琅'],
+			['HAN', '河內'], ['SGN', '胡志明市'], ['DAD', '峴港'], ['PNH', '金邊'],
+			['VTE', '永珍'], ['BWN', '斯里巴加灣'], ['GUM', '關島'], ['ULN', '烏蘭巴托'],
+			['DEL', '新德里'], ['BOM', '孟買'], ['BLR', '班加羅爾'], ['MAA', '清奈'],
+			['HYD', '海得拉巴'], ['CCU', '加爾各答'], ['AMD', '艾哈邁達巴德'], ['PNQ', '浦那'],
+			['COK', '柯枝'], ['CNN', '坎努爾'], ['CJB', '哥印拜陀'], ['IXC', '昌迪加爾'],
+			['JAI', '齋浦爾'], ['LKO', '勒克瑙'], ['PAT', '巴特那'], ['BBI', '布巴內什瓦爾'],
+			['AGR', '阿格拉'], ['KNU', '坎普爾'], ['NAG', '那格浦爾'], ['BDQ', '巴羅達'],
+			['UDR', '烏代浦'], ['AIP', '賈朗達爾'], ['LUH', '盧迪亞納'], ['JRG', '桑巴爾普爾'],
+			['TEZ', '提茲普爾'], ['DAC', '達卡'], ['CGP', '吉大港'], ['CMB', '可倫坡'],
+			['MLE', '馬列'], ['KTM', '加德滿都'], ['PBH', '廷布'], ['ISB', '伊斯蘭馬巴德'],
+			['KHI', '喀拉蚩'], ['LHE', '拉合爾'], ['NQZ', '阿斯塔納'], ['FRU', '比什凱克'],
+			['DYU', '杜尚別'], ['PKX', '北京'], ['SHA', '上海'], ['CAN', '廣州'],
+			['SZX', '深圳'], ['FUO', '佛山'], ['FOC', '福州'], ['HAK', '海口'],
+			['SJW', '衡水'], ['TNA', '濟南'], ['TAO', '青島'], ['KHN', '南昌'],
+			['KWE', '貴陽'], ['HGH', '紹興'], ['CZX', '常州'], ['KMG', '昆明'],
+			['CGO', '鄭州'], ['TYN', '陽泉'], ['CSX', '長沙'], ['DLC', '大連'],
+			['CKG', '重慶'], ['XFN', '襄陽'], ['JXG', '嘉興'], ['XIY', '寶雞'],
+			['TEN', '銅仁'], ['HYN', '台州'], ['ACX', '興義'], ['LYA', '洛陽'],
+			['AVA', '安順'], ['LHW', '蘭州'], ['WUH', '武漢'], ['CGD', '常德']
 		]
 	},
 	{
-		region: '北美洲',
+		region: '北美洲（美國/加拿大/墨西哥/加勒比）',
 		items: [
-			['SJC', '聖荷西'], ['LAX', '洛杉磯'], ['SEA', '西雅圖'], ['SFO', '舊金山'],
-			['ORD', '芝加哥'], ['DFW', '達拉斯'], ['IAH', '休士頓'], ['IAD', '華盛頓'],
-			['EWR', '紐瓦克'], ['JFK', '紐約'], ['BOS', '波士頓'], ['ATL', '亞特蘭大'],
-			['MIA', '邁阿密'], ['DEN', '丹佛'], ['PHX', '鳳凰城'], ['LAS', '拉斯維加斯'],
-			['YYZ', '多倫多'], ['YVR', '溫哥華'], ['YUL', '蒙特婁']
+			['SJC', '聖荷西'], ['LAX', '洛杉磯'], ['SFO', '舊金山'], ['SMF', '沙加緬度'],
+			['SAN', '聖地牙哥'], ['SEA', '西雅圖'], ['PDX', '波特蘭'], ['LAS', '拉斯維加斯'],
+			['PHX', '鳳凰城'], ['DEN', '丹佛'], ['SLC', '鹽湖城'], ['ABQ', '阿爾伯克基'],
+			['HNL', '檀香山'], ['ANC', '安克拉治'], ['ORD', '芝加哥'], ['DFW', '達拉斯'],
+			['IAH', '休士頓'], ['AUS', '奧斯汀'], ['SAT', '聖安東尼奧'], ['OKC', '奧克拉荷馬市'],
+			['MCI', '堪薩斯城'], ['STL', '聖路易斯'], ['OMA', '奧馬哈'], ['MSP', '明尼阿波利斯'],
+			['FSD', '蘇福爾斯'], ['MEM', '孟菲斯'], ['BNA', '納許維爾'], ['IAD', '華盛頓'],
+			['EWR', '紐瓦克'], ['JFK', '紐約'], ['BOS', '波士頓'], ['PHL', '費城'],
+			['PIT', '匹茲堡'], ['CLE', '克里夫蘭'], ['CMH', '哥倫布'], ['CVG', '辛辛那提'],
+			['DTW', '底特律'], ['IND', '印第安納波利斯'], ['CLT', '夏洛特'], ['RDU', '羅利達勒姆'],
+			['ATL', '亞特蘭大'], ['MIA', '邁阿密'], ['TPA', '坦帕'], ['JAX', '傑克遜維爾'],
+			['TLH', '塔拉哈西'], ['BGR', '班戈'], ['ORF', '諾福克'], ['RIC', '里奇蒙'],
+			['YYZ', '多倫多'], ['YUL', '蒙特婁'], ['YVR', '溫哥華'], ['YYC', '卡加利'],
+			['YWG', '溫尼伯'], ['YXE', '薩斯卡通'], ['YHZ', '哈利法克斯'], ['MEX', '墨西哥城'],
+			['GDL', '瓜達拉哈拉'], ['QRO', '克雷塔羅'], ['MTY', '蒙特雷'], ['GUA', '瓜地馬拉市'],
+			['SJU', '聖胡安'], ['KIN', '京斯敦'], ['SDQ', '聖多明哥'], ['STI', '聖地牙哥(多)'],
+			['BGI', '布里奇敦']
 		]
 	},
 	{
-		region: '歐洲地區',
+		region: '歐洲地區（含西歐/北歐/東歐/俄/白俄）',
 		items: [
-			['LHR', '倫敦'], ['MAN', '曼徹斯特'], ['FRA', '法蘭克福'], ['MUC', '慕尼黑'],
-			['DUS', '杜塞道夫'], ['AMS', '阿姆斯特丹'], ['CDG', '巴黎'], ['MRS', '馬賽'],
-			['MAD', '馬德里'], ['BCN', '巴塞隆納'], ['MXP', '米蘭'], ['FCO', '羅馬'],
-			['ZRH', '蘇黎世'], ['VIE', '維也納'], ['WAW', '華沙'], ['PRG', '布拉格'],
-			['ARN', '斯德哥爾摩'], ['CPH', '哥本哈根'], ['OSL', '奧斯陸'], ['HEL', '赫爾辛基'],
-			['DUB', '都柏林'], ['IST', '伊斯坦堡']
+			['LHR', '倫敦'], ['MAN', '曼徹斯特'], ['DUB', '都柏林'], ['AMS', '阿姆斯特丹'],
+			['BRU', '布魯塞爾'], ['LUX', '盧森堡'], ['CDG', '巴黎'], ['LYS', '里昂'],
+			['MRS', '馬賽'], ['BOD', '波爾多'], ['FRA', '法蘭克福'], ['MUC', '慕尼黑'],
+			['DUS', '杜塞道夫'], ['TXL', '柏林'], ['HAM', '漢堡'], ['STR', '斯圖加特'],
+			['ZRH', '蘇黎世'], ['GVA', '日內瓦'], ['VIE', '維也納'], ['BTS', '布拉提斯拉瓦'],
+			['PRG', '布拉格'], ['WAW', '華沙'], ['WRO', '弗羅茨瓦夫'], ['BUD', '布達佩斯'],
+			['OTP', '布加勒斯特'], ['SOF', '索菲亞'], ['BEG', '貝爾格萊德'], ['ZAG', '薩格勒布'],
+			['LJU', '盧比安納'], ['SKP', '斯科普里'], ['TIA', '地拉那'], ['PRN', '普里斯提納'],
+			['ATH', '雅典'], ['SKG', '塞薩洛尼基'], ['MAD', '馬德里'], ['BCN', '巴塞隆納'],
+			['LIS', '里斯本'], ['MXP', '米蘭'], ['FCO', '羅馬'], ['PMO', '巴勒莫'],
+			['MLA', '瓦萊塔'], ['LCA', '尼科西亞'], ['CPH', '哥本哈根'], ['ARN', '斯德哥爾摩'],
+			['GOT', '哥德堡'], ['OSL', '奧斯陸'], ['HEL', '赫爾辛基'], ['KEF', '雷克雅維克'],
+			['TLL', '塔林'], ['RIX', '里加'], ['VNO', '維爾紐斯'], ['KBP', '基輔'],
+			['KIV', '基希涅夫'], ['IST', '伊斯坦堡'], ['ADB', '伊茲密爾'], ['TBS', '第比利斯'],
+			['ALA', '阿拉木圖'], ['AKX', '阿克托貝'], ['DME', '莫斯科'], ['LED', '聖彼得堡'],
+			['MSQ', '明斯克']
 		]
 	},
 	{
-		region: '大洋洲、中東與其他',
+		region: '拉丁美洲與加勒比',
+		items: [
+			['GRU', '聖保羅'], ['GIG', '里約熱內盧'], ['VCP', '坎皮納斯'], ['BSB', '巴西利亞'],
+			['CNF', '貝洛奧里藏特'], ['CWB', '庫里提巴'], ['POA', '阿雷格里港'], ['FLN', '弗洛里亞諾波利斯'],
+			['FOR', '福塔雷薩'], ['REC', '勒西菲'], ['SSA', '薩爾瓦多'], ['BEL', '貝倫'],
+			['MAO', '馬瑙斯'], ['GYN', '戈亞尼亞'], ['VIX', '維多利亞'], ['CGB', '庫亞巴'],
+			['PMW', '帕爾馬斯'], ['UDI', '烏貝蘭迪亞'], ['RAO', '里貝朗普雷圖'], ['SJP', '聖若澤杜里奧普雷圖'],
+			['SJK', '聖若澤杜斯坎普斯'], ['SOD', '索羅卡巴'], ['QWJ', '亞美利加納'], ['ARU', '阿拉薩圖巴'],
+			['CFC', '卡薩多爾'], ['XAP', '沙佩科'], ['JOI', '若因維利'], ['NVT', '廷博'],
+			['JDO', '北茹阿澤魯'], ['CAW', '坎普斯'], ['EZE', '布宜諾斯艾利斯'], ['COR', '哥多華'],
+			['NQN', '內烏肯'], ['SCL', '聖地牙哥(智)'], ['ARI', '阿里卡'], ['ASU', '亞松森'],
+			['BOG', '波哥大'], ['MDE', '麥德林'], ['CLO', '卡利'], ['BAQ', '巴蘭基亞'],
+			['LIM', '利馬'], ['UIO', '基多'], ['GYE', '瓜亞基爾'], ['LPB', '拉巴斯'],
+			['PTY', '巴拿馬城'], ['SJO', '聖荷西(哥)'], ['TGU', '德古西加巴'], ['SAP', '聖佩德羅蘇拉'],
+			['GEO', '喬治敦'], ['PBM', '帕拉馬里博'], ['POS', '西班牙港'], ['GND', '聖喬治']
+		]
+	},
+	{
+		region: '中東地區',
+		items: [
+			['DXB', '杜拜'], ['DOH', '杜哈'], ['BAH', '麥納瑪'], ['KWI', '科威特城'],
+			['MCT', '馬斯喀特'], ['DMM', '達曼'], ['RUH', '利雅德'], ['JED', '吉達'],
+			['AMM', '安曼'], ['BEY', '貝魯特'], ['TLV', '特拉維夫'], ['HFA', '海法'],
+			['ZDM', '拉馬拉'], ['BGW', '巴格達'], ['BSR', '巴斯拉'], ['EBL', '艾比爾'],
+			['ISU', '蘇萊曼尼亞'], ['NJF', '納傑夫'], ['XNH', '納西里耶'], ['GYD', '巴庫'],
+			['LLK', '阿斯塔拉'], ['EVN', '葉里溫']
+		]
+	},
+	{
+		region: '非洲地區',
+		items: [
+			['JNB', '約翰尼斯堡'], ['CPT', '開普敦'], ['DUR', '德班'], ['GBE', '嘉柏隆里'],
+			['WDH', '溫荷克'], ['HRE', '哈拉雷'], ['MPM', '馬布多'], ['LUN', '路沙卡'],
+			['LLW', '里朗威'], ['TNR', '安塔那那利佛'], ['MRU', '路易港'], ['RUN', '聖但尼'],
+			['NBO', '奈洛比'], ['MBA', '蒙巴薩'], ['DAR', '三蘭港'], ['KGL', '吉佳利'],
+			['EBB', '坎帕拉'], ['ADD', '阿迪斯阿貝巴'], ['JIB', '吉布地'], ['CAI', '開羅'],
+			['ALG', '阿爾及爾'], ['ORN', '瓦赫蘭'], ['AAE', '安納巴'], ['CZL', '君士坦丁'],
+			['TUN', '突尼斯'], ['ACC', '阿克拉'], ['LOS', '拉哥斯'], ['DKR', '達卡'],
+			['ABJ', '阿比讓'], ['ASK', '雅穆蘇克羅'], ['OUA', '瓦加杜古'], ['DLA', '杜阿拉'],
+			['FIH', '金夏沙'], ['LAD', '羅安達']
+		]
+	},
+	{
+		region: '大洋洲',
 		items: [
 			['SYD', '雪梨'], ['MEL', '墨爾本'], ['BNE', '布里斯本'], ['PER', '伯斯'],
-			['AKL', '奧克蘭'], ['DXB', '杜拜'], ['DOH', '杜哈'], ['GRU', '聖保羅'],
-			['JNB', '約翰尼斯堡']
+			['ADL', '阿德萊德'], ['CBR', '坎培拉'], ['HBA', '荷巴特'], ['AKL', '奧克蘭'],
+			['CHC', '基督城'], ['SUV', '蘇瓦'], ['PPT', '大溪地'], ['NOU', '努美阿']
 		]
 	}
 ];
+
+function getAllSupportedAiColos() {
+	var all = [];
+	COLO_GROUPS.forEach(function(grp) {
+		grp.items.forEach(function(pair) {
+			if (AI_UNSUPPORTED_COLOS.indexOf(pair[0]) === -1 && all.indexOf(pair[0]) === -1)
+				all.push(pair[0]);
+		});
+	});
+	return all;
+}
 
 function parseColoList(val) {
 	return String(val || '')
@@ -107,23 +210,55 @@ function setInputValue(inputEl, newVal) {
 	inputEl.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+function getCurrentColoMode() {
+	var el = document.getElementById('widget.cbid.cfip.main.colo_mode');
+	if (el && el.value)
+		return el.value;
+	return uci.get('cfip', 'main', 'colo_mode') || 'whitelist';
+}
+
 function showColoModal(inputEl) {
+	var mode = getCurrentColoMode();
+	var isBlacklist = (mode === 'blacklist');
 	var badgeEls = [];
+	var groupContainers = [];
 
 	function refreshBadges() {
 		var selected = parseColoList(inputEl ? inputEl.value : '');
 		badgeEls.forEach(function(entry) {
 			var active = selected.indexOf(entry.code) !== -1;
-			entry.btn.style.background = active ? '#0069d9' : '';
+			entry.btn.style.background = active ? (isBlacklist ? '#c82333' : '#0069d9') : '';
 			entry.btn.style.color = active ? '#fff' : '';
-			entry.btn.style.borderColor = active ? '#0062cc' : '#555';
+			entry.btn.style.borderColor = active ? (isBlacklist ? '#bd2130' : '#0062cc') : '#555';
 		});
 	}
 
+	var searchInput = E('input', {
+		'type': 'text',
+		'class': 'cbi-input-text',
+		'style': 'width:100%; box-sizing:border-box; margin-bottom:10px;',
+		'placeholder': _('搜尋機房代碼或城市名稱（例如 NRT、東京、HKG、倫敦）...'),
+		'input': function() {
+			var q = String(searchInput.value || '').trim().toUpperCase();
+			groupContainers.forEach(function(gc) {
+				var visibleCount = 0;
+				gc.items.forEach(function(item) {
+					var match = !q || item.searchKey.indexOf(q) !== -1;
+					item.btn.style.display = match ? '' : 'none';
+					if (match)
+						visibleCount++;
+				});
+				gc.el.style.display = (visibleCount > 0) ? '' : 'none';
+			});
+		}
+	});
+
 	var groupNodes = COLO_GROUPS.map(function(grp) {
+		var itemRefs = [];
 		var btns = grp.items.map(function(pair) {
 			var code = pair[0];
 			var city = pair[1];
+			var label = code + ' ' + city;
 			var btn = E('button', {
 				'type': 'button',
 				'class': 'btn cbi-button',
@@ -138,41 +273,76 @@ function showColoModal(inputEl) {
 					setInputValue(inputEl, list.join(','));
 					refreshBadges();
 				}
-			}, code + ' ' + city);
+			}, label);
 			badgeEls.push({ code: code, btn: btn });
+			itemRefs.push({ btn: btn, searchKey: label.toUpperCase() });
 			return btn;
 		});
 
-		return E('div', { 'style': 'margin-bottom:14px;' }, [
-			E('h4', { 'style': 'margin:6px 0 8px 0;' }, _(grp.region)),
+		var grpDiv = E('div', { 'style': 'margin-bottom:14px;' }, [
+			E('h4', { 'style': 'margin:6px 0 8px 0;' }, _(grp.region) + ' (' + grp.items.length + ')'),
 			E('div', { 'style': 'display:flex; flex-wrap:wrap; gap:6px;' }, btns)
 		]);
+		groupContainers.push({ el: grpDiv, items: itemRefs });
+		return grpDiv;
 	});
 
 	refreshBadges();
 
-	ui.showModal(_('Cloudflare 機房代碼對照表 (-cfcolo)'), [
-		E('p', {}, _('點擊機房標籤即可快速加入或移除；不選擇（留空）代表不限制機房。')),
-		E('div', { 'style': 'margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap;' }, [
-			E('button', {
-				'type': 'button',
-				'class': 'btn cbi-button cbi-button-action',
-				'click': function() {
-					setInputValue(inputEl, 'NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD');
-					refreshBadges();
-				}
-			}, _('填入常用非香港 (日/韓/新/台/美)')),
-			E('button', {
-				'type': 'button',
-				'class': 'btn cbi-button cbi-button-reset',
-				'click': function() {
-					setInputValue(inputEl, '');
-					refreshBadges();
-				}
-			}, _('清空全部'))
-		]),
+	var quickBtns = [];
+	if (isBlacklist) {
+		quickBtns.push(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-negative',
+			'click': function() {
+				setInputValue(inputEl, AI_UNSUPPORTED_COLOS.join(','));
+				refreshBadges();
+			}
+		}, _('一鍵排除不支援 AI 地區 (港/澳/中/俄/白)')));
+		quickBtns.push(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-action',
+			'click': function() {
+				setInputValue(inputEl, 'HKG,MFM');
+				refreshBadges();
+			}
+		}, _('僅排除港澳 (HKG,MFM)')));
+	} else {
+		quickBtns.push(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-action',
+			'click': function() {
+				setInputValue(inputEl, 'NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD');
+				refreshBadges();
+			}
+		}, _('填入常用非香港 (日/韓/新/台/美)')));
+		quickBtns.push(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-positive',
+			'click': function() {
+				setInputValue(inputEl, getAllSupportedAiColos().join(','));
+				refreshBadges();
+			}
+		}, _('一鍵勾選全球支援 AI 地區')));
+	}
+	quickBtns.push(E('button', {
+		'type': 'button',
+		'class': 'btn cbi-button cbi-button-reset',
+		'click': function() {
+			setInputValue(inputEl, '');
+			refreshBadges();
+		}
+	}, _('清空全部')));
+
+	ui.showModal(_('Cloudflare 全球機房代碼表 (-cfcolo)'), [
+		E('p', { 'style': 'margin-bottom:8px;' },
+			isBlacklist
+				? _('目前為【黑名單模式】：紅色標記的機房將被排除，其餘全球機房全數收錄（留空代表全部允許）。')
+				: _('目前為【白名單模式】：藍色標記的機房將被保留（留空代表全部允許）。')),
+		searchInput,
+		E('div', { 'style': 'margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap;' }, quickBtns),
 		E('div', {
-			'style': 'max-height:56vh; overflow-y:auto; padding:6px 8px 6px 2px; overscroll-behavior:contain; transform:translateZ(0); backface-visibility:hidden;'
+			'style': 'max-height:52vh; overflow-y:auto; padding:6px 8px 6px 2px; overscroll-behavior:contain; transform:translateZ(0); backface-visibility:hidden;'
 		}, groupNodes),
 		E('div', { 'class': 'right', 'style': 'margin-top:12px;' }, [
 			E('button', {
@@ -396,14 +566,20 @@ return view.extend({
 		o = s.taboption('general', form.Value, 'cfst_bin', _('CloudflareST 執行檔路徑'));
 		o.default = '/usr/bin/cfst';
 
-		o = s.taboption('general', form.Flag, 'httping', _('啟用 HTTPing 延遲測速（支援指定機房篩選）'),
-			_('開啟後改用 HTTP 協定測速，並可於下方指定只要日/韓/新/美等機房，排除香港 HKG。'));
+		o = s.taboption('general', form.Flag, 'httping', _('啟用 HTTPing 延遲測速（支援機房黑/白名單過濾）'),
+			_('開啟後改用 HTTP 協定測速，並可於下方設定機房黑名單或白名單過濾。'));
 		o.default = '0';
 
-		o = s.taboption('general', form.Value, 'cfcolo', _('指定機房代碼 (-cfcolo，留空不限地區)'),
-			_('點擊右側「?」按鈕可開啟完整機房中英文對照表並點選；多個代碼以英文逗號分隔。'));
+		o = s.taboption('general', form.ListValue, 'colo_mode', _('機房過濾模式'));
 		o.depends('httping', '1');
-		o.placeholder = 'NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD';
+		o.value('blacklist', _('黑名單模式（排除下方填入的機房，其餘全球機房全部允許）'));
+		o.value('whitelist', _('白名單模式（僅保留下方填入的機房）'));
+		o.default = 'whitelist';
+
+		o = s.taboption('general', form.Value, 'cfcolo', _('機房代碼列表 (-cfcolo，留空不限地區)'),
+			_('點擊右側「?」按鈕可開啟全球 300+ 機房表並一鍵排除不支援 AI 的地區；多個代碼以英文逗號分隔。'));
+		o.depends('httping', '1');
+		o.placeholder = 'HKG,MFM,DME,LED,MSQ';
 		o.renderWidget = function(section_id, option_index, cfgvalue) {
 			var widget = form.Value.prototype.renderWidget.apply(this, [section_id, option_index, cfgvalue]);
 			var inputEl = (widget.tagName === 'INPUT') ? widget : (widget.querySelector('input') || widget);
@@ -411,7 +587,7 @@ return view.extend({
 				'type': 'button',
 				'class': 'btn cbi-button cbi-button-neutral',
 				'style': 'margin-left:6px; min-width:30px; font-weight:bold;',
-				'title': _('檢視 Cloudflare 機房代碼對照表'),
+				'title': _('檢視 Cloudflare 全球機房代碼表'),
 				'click': function(ev) {
 					ev.preventDefault();
 					showColoModal(inputEl);
@@ -428,7 +604,7 @@ return view.extend({
 		o.placeholder = 'https://your.domain.com/ws';
 
 		o = s.taboption('general', form.Flag, 'verify_ws', _('驗證時模擬 WebSocket Upgrade 握手'),
-			_('建議開啟：發送 HTTP/1.1 Upgrade: websocket 標頭實測你的網域，專治測速正常但 WS 升級 403 的 IP。'));
+			_('若同時開啟「自動展開 /24」，僅第一輪驗證 WebSocket Upgrade，第二輪只驗網域可連通性以大幅提速。'));
 		o.default = '1';
 
 		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
@@ -436,7 +612,7 @@ return view.extend({
 		o.default = '10';
 
 		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（依下載速度降序）'),
-			_('強烈建議開啟：第一輪僅測延遲與機房並先做網域 403 預篩，通過後再展開全部命中的 /24 全量 254 IP 於第二輪完整測速與複驗。'));
+			_('開啟後第一輪僅測延遲/機房並做網域 (WS) 預篩，通過後展開命中的 /24 全量 254 IP 於第二輪完整測速與網域複驗。'));
 		o.default = '1';
 
 		o = s.taboption('general', form.Flag, 'auto_save_24', _('自動將新發現的黃金 /24 網段加入「自訂 IP 源」'),
