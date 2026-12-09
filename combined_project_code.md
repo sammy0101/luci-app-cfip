@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 14:21:52 UTC 2026
+Generated on: Wed Dec  9 16:10:42 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -3062,7 +3062,7 @@ jobs:
 
 ## File: .github/workflows/ci.yml
 ````yml
-name: Build & Test luci-app-cfip (OpenWrt 25.12.6)
+name: Build & Test luci-app-cfip
 
 on:
   workflow_dispatch:
