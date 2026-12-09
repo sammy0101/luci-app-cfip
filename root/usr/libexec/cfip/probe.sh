@@ -918,6 +918,15 @@ cfip_run_probe() {
 		fi
 	fi
 
+	if [ "$ok" -eq 0 ] && [ "$filter_zero" = "1" ]; then
+		local nonzero_cnt
+		nonzero_cnt="$(cfip_count_csv_rows "$raw_csv" 1)"
+		if [ "$nonzero_cnt" -eq 0 ]; then
+			cfip_log ERROR "All $(cfip_count_csv_rows "$raw_csv" 0) candidates failed download speed test (0.00 MB/s; speed_url may be rate-limited or blocked)"
+			ok=1
+		fi
+	fi
+
 	if [ "$ok" -eq 0 ] && [ "$has_verify" = "1" ]; then
 		local pass2_ws="$verify_ws"
 		if [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ] && [ "$verify_ws" = "1" ]; then
