@@ -615,6 +615,12 @@ return view.extend({
 			_('開啟後第一輪僅測延遲/機房並做網域 (WS) 預篩，通過後展開命中的 /24 全量 254 IP 於第二輪完整測速與網域複驗。'));
 		o.default = '1';
 
+		o = s.taboption('general', form.Value, 'pass2_delay', _('第 2 輪啟動前冷卻延遲 (秒，防限流)'),
+			_('第 1 輪結束後暫停幾秒再啟動第 2 輪完整掃描，建議設為 15–30 秒避免 speed.cloudflare.com 限流（0 表示不延遲）。'));
+		o.depends('auto_expand_24', '1');
+		o.datatype = 'range(0,300)';
+		o.default = '15';
+
 		o = s.taboption('general', form.Flag, 'auto_save_24', _('自動將新發現的黃金 /24 網段加入「自訂 IP 源」'),
 			_('開啟後每次掃描若有新的 /24 網段通過所有驗證，會自動去重並全部新增至「IP 源管理 → 自訂 IP 源」。'));
 		o.default = '0';
