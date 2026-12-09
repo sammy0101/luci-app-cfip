@@ -116,7 +116,7 @@ function showColoModal(inputEl) {
 			var active = selected.indexOf(entry.code) !== -1;
 			entry.btn.style.background = active ? '#0069d9' : '';
 			entry.btn.style.color = active ? '#fff' : '';
-			entry.btn.style.borderColor = active ? '#0062cc' : '';
+			entry.btn.style.borderColor = active ? '#0062cc' : '#555';
 		});
 	}
 
@@ -127,7 +127,7 @@ function showColoModal(inputEl) {
 			var btn = E('button', {
 				'type': 'button',
 				'class': 'btn cbi-button',
-				'style': 'margin:3px; padding:4px 8px; font-size:12px;',
+				'style': 'margin:0; padding:5px 10px; font-size:13px; line-height:1.4; border:1px solid #555; transition:none; transform:none; box-shadow:none;',
 				'click': function() {
 					var list = parseColoList(inputEl ? inputEl.value : '');
 					var idx = list.indexOf(code);
@@ -143,9 +143,9 @@ function showColoModal(inputEl) {
 			return btn;
 		});
 
-		return E('div', { 'style': 'margin-bottom:12px;' }, [
-			E('h4', { 'style': 'margin:6px 0;' }, _(grp.region)),
-			E('div', { 'style': 'display:flex; flex-wrap:wrap;' }, btns)
+		return E('div', { 'style': 'margin-bottom:14px;' }, [
+			E('h4', { 'style': 'margin:6px 0 8px 0;' }, _(grp.region)),
+			E('div', { 'style': 'display:flex; flex-wrap:wrap; gap:6px;' }, btns)
 		]);
 	});
 
@@ -171,7 +171,9 @@ function showColoModal(inputEl) {
 				}
 			}, _('清空全部'))
 		]),
-		E('div', { 'style': 'max-height:58vh; overflow-y:auto; padding-right:4px;' }, groupNodes),
+		E('div', {
+			'style': 'max-height:56vh; overflow-y:auto; padding:6px 8px 6px 2px; overscroll-behavior:contain; transform:translateZ(0); backface-visibility:hidden;'
+		}, groupNodes),
 		E('div', { 'class': 'right', 'style': 'margin-top:12px;' }, [
 			E('button', {
 				'type': 'button',
