@@ -379,7 +379,7 @@ EOF
 chmod +x "$MOCK_CFST"
 export CFST_ARGS_LOG="$ARGS_LOG"
 
-if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_p1.csv" "$MOCK_CFST" 100 1 250 5 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 " nrt, sin , sjc " 0 1; then
+if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_p1.csv" "$MOCK_CFST" 100 1 250 5 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 " nrt, sin , sjc " 0 1 whitelist; then
 	echo "FAIL Test 9a: cfip_probe_cfst Pass 1 (-dd) failed"
 	exit 1
 fi
@@ -389,7 +389,7 @@ if ! grep -qxF -- "-dd" "$ARGS_LOG" || grep -qxF -- "-sl" "$ARGS_LOG" || ! grep 
 	exit 1
 fi
 
-if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_p2.csv" "$MOCK_CFST" 100 1 250 5 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 " nrt, sin , sjc " 0 0; then
+if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_p2.csv" "$MOCK_CFST" 100 1 250 5 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 " nrt, sin , sjc " 0 0 whitelist; then
 	echo "FAIL Test 9b: cfip_probe_cfst Pass 2 (full scan) failed"
 	exit 1
 fi
@@ -412,7 +412,9 @@ if grep -q "OLD_ENTRY_SHOULD_BE_CLEARED" "$CFIP_LOG_FILE" || ! grep -q "NEW_ENTR
 fi
 echo "PASS Test 10: log auto-clear on byte limit"
 
-# Test 11: Custom domain & WebSocket 403 filtering rejects 403 and keeps 101 (even with exit 28 WS timeout) & 200
+# Test 11: Custom domain & WebSocket 403 filtering rejects 403, keeps 101/200, and logs both Passed & Rejected
+export CFIP_MAX_LOG_BYTES=5242880
+: > "$CFIP_LOG_FILE"
 cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
 #!/bin/sh
 resolve=""
@@ -447,7 +449,12 @@ if grep -q "1.1.1.1" "$DOM_CSV" || ! grep -q "1.0.0.1" "$DOM_CSV" || ! grep -q "
 	cat "$DOM_CSV"
 	exit 1
 fi
-echo "PASS Test 11: custom domain WebSocket 403 filtering (including 101 + curl timeout 28)"
+if ! grep -q "Rejected 1.1.1.1" "$CFIP_LOG_FILE" || ! grep -q "Passed 1.0.0.1" "$CFIP_LOG_FILE" || ! grep -q "Passed 104.16.1.1" "$CFIP_LOG_FILE"; then
+	echo "FAIL Test 11: expected both Passed and Rejected entries in log"
+	cat "$CFIP_LOG_FILE"
+	exit 1
+fi
+echo "PASS Test 11: custom domain WS 403 filtering & detailed Passed/Rejected logs"
 
 # Test 12: /24 subnet expansion (unlimited mode 0) & CSV deduplicated merge
 EXP_IN="$TMP_TEST_DIR/exp_in.csv"
@@ -546,3 +553,30 @@ if [ "$(wc -l < "$D24_CSV" | tr -d ' ')" != "4" ]; then
 	exit 1
 fi
 echo "PASS Test 16: Pass 1 deduplicates to 1 representative IP per /24 subnet"
+
+# Test 17: Colo blacklist mode converts excluded PoPs into remaining global whitelist for cfst
+BL_RES="$(cfip_build_cfcolo_from_blacklist "HKG,MFM,DME,LED,MSQ")"
+case ",${BL_RES}," in
+	*,HKG,*|*,MFM,*|*,DME,*|*,LED,*|*,MSQ,*)
+		echo "FAIL Test 17a: blacklisted PoPs should not appear in output"
+		exit 1
+		;;
+	*,NRT,*|*,SIN,*|*,SJC,*|*,ORD,*)
+		;;
+	*)
+		echo "FAIL Test 17b: expected allowed global PoPs in output"
+		exit 1
+		;;
+esac
+if ! cfip_probe_cfst "$SRC_OUT" "$TMP_TEST_DIR/cfst_bl.csv" "$MOCK_CFST" 100 1 250 0 "https://speed.cloudflare.com/__down?bytes=50000000" 10 0 "HKG,MFM" 0 1 blacklist; then
+	echo "FAIL Test 17c: cfip_probe_cfst blacklist mode failed"
+	exit 1
+fi
+BL_ARG="$(awk '/^-cfcolo$/{getline; print; exit}' "$ARGS_LOG")"
+case ",${BL_ARG}," in
+	*,HKG,*|*,MFM,*)
+		echo "FAIL Test 17d: -cfcolo should exclude HKG,MFM in blacklist mode"
+		exit 1
+		;;
+esac
+echo "PASS Test 17: global colo blacklist mode exclusion"
