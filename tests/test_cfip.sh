@@ -580,3 +580,15 @@ case ",${BL_ARG}," in
 		;;
 esac
 echo "PASS Test 17: global colo blacklist mode exclusion"
+
+# Test 18: pass2_delay sanitization clamps bounds [0, 300] and handles non-numeric input
+if [ "$(cfip_sanitize_delay "" 15)" != "15" ] || \
+   [ "$(cfip_sanitize_delay "abc" 15)" != "15" ] || \
+   [ "$(cfip_sanitize_delay "-5" 15)" != "15" ] || \
+   [ "$(cfip_sanitize_delay "0" 15)" != "0" ] || \
+   [ "$(cfip_sanitize_delay "25" 15)" != "25" ] || \
+   [ "$(cfip_sanitize_delay "999" 15)" != "300" ]; then
+	echo "FAIL Test 18: cfip_sanitize_delay bounds check failed"
+	exit 1
+fi
+echo "PASS Test 18: pass2_delay sanitization [0..300]"
