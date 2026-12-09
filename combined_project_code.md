@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 10:56:40 UTC 2026
+Generated on: Wed Dec  9 13:44:44 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -1463,6 +1463,15 @@ cfip_run_probe() {
 			else
 				ok=1
 			fi
+		fi
+	fi
+
+	if [ "$ok" -eq 0 ] && [ "$filter_zero" = "1" ]; then
+		local nonzero_cnt
+		nonzero_cnt="$(cfip_count_csv_rows "$raw_csv" 1)"
+		if [ "$nonzero_cnt" -eq 0 ]; then
+			cfip_log ERROR "All $(cfip_count_csv_rows "$raw_csv" 0) candidates failed download speed test (0.00 MB/s; speed_url may be rate-limited or blocked)"
+			ok=1
 		fi
 	fi
 
