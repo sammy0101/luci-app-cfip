@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 14:20:56 UTC 2026
+Generated on: Wed Dec  9 14:21:52 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2820,6 +2820,26 @@ if [ "$(cfip_sanitize_delay "" 15)" != "15" ] || \
 	exit 1
 fi
 echo "PASS Test 18: pass2_delay sanitization [0..300]"
+
+# Test 19: speed_url preset/custom/legacy resolution
+printf 'speed_url=https://legacy.example.com/file.bin\n' > "$MOCK_UCI_FILE"
+if [ "$(cfip_get_speed_url)" != "https://legacy.example.com/file.bin" ]; then
+	echo "FAIL Test 19a: expected legacy speed_url fallback"
+	exit 1
+fi
+
+printf 'speed_url_preset=https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg\nspeed_url=https://custom.example.com/test.bin\n' > "$MOCK_UCI_FILE"
+if [ "$(cfip_get_speed_url)" != "https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg" ]; then
+	echo "FAIL Test 19b: expected Parallels preset URL"
+	exit 1
+fi
+
+printf 'speed_url_preset=custom\nspeed_url=https://custom.example.com/test.bin\n' > "$MOCK_UCI_FILE"
+if [ "$(cfip_get_speed_url)" != "https://custom.example.com/test.bin" ]; then
+	echo "FAIL Test 19c: expected custom speed_url"
+	exit 1
+fi
+echo "PASS Test 19: speed_url preset/custom/legacy resolution"
 
 ````
 
