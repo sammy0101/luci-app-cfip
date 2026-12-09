@@ -1,4 +1,4 @@
-name: Build & Test luci-app-cfip (OpenWrt 25.12.6)
+name: Build & Test luci-app-cfip
 
 on:
   workflow_dispatch:
