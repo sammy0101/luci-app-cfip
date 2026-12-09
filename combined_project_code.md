@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 14:19:20 UTC 2026
+Generated on: Wed Dec  9 14:20:56 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -3873,7 +3873,7 @@ return view.extend({
 		o.default = '1';
 
 		o = s.taboption('general', form.Value, 'pass2_delay', _('第 2 輪啟動前冷卻延遲 (秒，防限流)'),
-			_('第 1 輪結束後暫停幾秒再啟動第 2 輪完整掃描，建議設為 15–30 秒避免 speed.cloudflare.com 限流（0 表示不延遲）。'));
+			_('第 1 輪結束後暫停幾秒再啟動第 2 輪完整掃描，建議設為 15–30 秒避免短時高頻限流（0 表示不延遲）。'));
 		o.depends('auto_expand_24', '1');
 		o.datatype = 'range(0,300)';
 		o.default = '15';
@@ -3910,8 +3910,18 @@ return view.extend({
 		o.datatype = 'range(1,1000)';
 		o.default = '200';
 
-		o = s.taboption('general', form.Value, 'speed_url', _('下載測速 URL'));
-		o.default = 'https://speed.cloudflare.com/__down?bytes=50000000';
+		o = s.taboption('general', form.ListValue, 'speed_url_preset', _('下載測速 URL 來源'),
+			_('若 speed.cloudflare.com 觸發每日總流量限制導致 0.00 MB/s，建議改選 Parallels 或 OpenBSD CDN 測速檔（無每日限制）。'));
+		o.value('https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg', _('Parallels 官方 DMG (Cloudflare CDN 300MB，無每日限制・推薦)'));
+		o.value('https://cloudflare.cdn.openbsd.org/pub/OpenBSD/7.3/src.tar.gz', _('OpenBSD 官方套件 (Cloudflare CDN 200MB，無每日限制)'));
+		o.value('https://speed.cloudflare.com/__down?bytes=99999999', _('Cloudflare 官方測速 (95MB，有每日總流量配額限制)'));
+		o.value('https://speed.cloudflare.com/__down?bytes=50000000', _('Cloudflare 官方測速 (50MB，有每日總流量配額限制)'));
+		o.value('custom', _('自定義測速 URL'));
+		o.default = 'https://speed.cloudflare.com/__down?bytes=99999999';
+
+		o = s.taboption('general', form.Value, 'speed_url', _('自定義下載測速 URL'));
+		o.depends('speed_url_preset', 'custom');
+		o.default = 'https://speed.cloudflare.com/__down?bytes=99999999';
 
 		o = s.taboption('sources', form.Flag, 'include_cf_v4', _('包含 Cloudflare 官方即時 IPv4 段'),
 			_('優先從官方 https://www.cloudflare.com/ips-v4 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
