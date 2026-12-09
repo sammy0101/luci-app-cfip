@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Wed Dec  9 14:17:36 UTC 2026
+Generated on: Wed Dec  9 14:18:35 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -83,6 +83,20 @@ cfip_get_github_proxy() {
 			fi
 			;;
 		custom)
+			printf '%s' "$custom"
+			;;
+		*)
+			printf '%s' "$preset"
+			;;
+	esac
+}
+
+cfip_get_speed_url() {
+	local preset custom
+	preset="$(cfip_uci_get speed_url_preset '')"
+	custom="$(cfip_uci_get speed_url 'https://speed.cloudflare.com/__down?bytes=99999999')"
+	case "$preset" in
+		""|custom)
 			printf '%s' "$custom"
 			;;
 		*)
