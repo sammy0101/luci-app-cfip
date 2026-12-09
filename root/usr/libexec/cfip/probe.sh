@@ -6,6 +6,22 @@ cfip_sanitize_cfcolo() {
 	printf '%s' "$1" | awk '{ s = toupper($0); gsub(/[^A-Z,]/, "", s); gsub(/,,*/, ",", s); gsub(/^,|,$/, "", s); printf "%s", s }'
 }
 
+cfip_sanitize_delay() {
+	local val="${1:-15}"
+	local def="${2:-15}"
+	case "$val" in
+		''|*[!0-9]*)
+			printf '%s' "$def"
+			return 0
+			;;
+	esac
+	if [ "$val" -gt 300 ]; then
+		printf '300'
+	else
+		printf '%s' "$val"
+	fi
+}
+
 cfip_build_cfcolo_from_blacklist() {
 	local bl="$1"
 	awk -v global="$CFIP_GLOBAL_COLOS" -v block="$bl" '
@@ -811,7 +827,7 @@ cfip_run_probe() {
 	local out_json="$3"
 
 	local probe_mode cfst_bin threads min_latency max_latency min_speed filter_zero speed_url top_n out_format
-	local direct_connect direct_nft wan_dev httping colo_mode cfcolo verify_domain verify_ws auto_expand auto_save has_verify
+	local direct_connect direct_nft wan_dev httping colo_mode cfcolo verify_domain verify_ws auto_expand pass2_delay auto_save has_verify
 	probe_mode="$(cfip_uci_get probe_mode 'auto')"
 	cfst_bin="$(cfip_uci_get cfst_bin '/usr/bin/cfst')"
 	threads="$(cfip_uci_get threads '200')"
@@ -830,6 +846,7 @@ cfip_run_probe() {
 	verify_domain="$(cfip_uci_get verify_domain '')"
 	verify_ws="$(cfip_uci_get verify_ws '1')"
 	auto_expand="$(cfip_uci_get auto_expand_24 '1')"
+	pass2_delay="$(cfip_sanitize_delay "$(cfip_uci_get pass2_delay '15')" 15)"
 	auto_save="$(cfip_uci_get auto_save_24 '0')"
 	wan_dev=""
 	has_verify=0
@@ -902,7 +919,12 @@ cfip_run_probe() {
 
 				local exp_total
 				exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
-				cfip_log INFO "Pass 1 kept $pass1_cnt verified subnets; running Pass 2 full scan on $exp_total expanded IPs"
+				cfip_log INFO "Pass 1 kept $pass1_cnt verified subnets ($exp_total expanded IPs)"
+
+				if [ "$pass2_delay" -gt 0 ]; then
+					cfip_log INFO "Cooldown: waiting ${pass2_delay}s before Pass 2 full scan to avoid rate-limiting"
+					sleep "$pass2_delay"
+				fi
 
 				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode"; then
 					mv "$raw_csv2" "$raw_csv"
