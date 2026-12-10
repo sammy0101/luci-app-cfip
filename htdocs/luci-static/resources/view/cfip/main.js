@@ -653,18 +653,21 @@ return view.extend({
 		o.datatype = 'range(1,1000)';
 		o.default = '200';
 
-		o = s.taboption('general', form.ListValue, 'speed_url_preset', _('下載測速 URL 來源'),
-			_('若 speed.cloudflare.com 觸發每日總流量限制導致 0.00 MB/s，建議改選 Parallels 或 OpenBSD CDN 測速檔（無每日限制）。'));
-		o.value('https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg', _('Parallels 官方 DMG (Cloudflare CDN 300MB，無每日限制・推薦)'));
-		o.value('https://cloudflare.cdn.openbsd.org/pub/OpenBSD/7.3/src.tar.gz', _('OpenBSD 官方套件 (Cloudflare CDN 200MB，無每日限制)'));
+		o = s.taboption('general', form.ListValue, 'speed_url_preset', _('下載測速 URL 來源（須為 Cloudflare CDN）'),
+			_('僅可使用套用 Cloudflare CDN 的網址（Steam / Microsoft / Apple 不走 Cloudflare CDN 會回 403）。推薦 Parallels 或社群 200MB 源。'));
+		o.value('https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg', _('Parallels v17 官方 DMG (Cloudflare CDN 300MB・推薦)'));
+		o.value('https://download.parallels.com/desktop/v18/18.0.1-53056/ParallelsDesktop-18.0.1-53056.dmg', _('Parallels v18 官方 DMG (Cloudflare CDN ~300MB+)'));
+		o.value('https://download.parallels.com/desktop/v15/15.1.5-47309/ParallelsDesktop-15.1.5-47309.dmg', _('Parallels v15 官方 DMG (Cloudflare CDN 200MB)'));
+		o.value('https://w.7rs.net/speedtest/200MiB.test', _('CloudflareST 官方收錄 Workers 測速 (w.7rs.net 200MiB)'));
+		o.value('https://down2.178965.xyz/download/200MB.zip', _('CloudflareST 官方收錄 CDN 測速 (down2.178965.xyz 200MB)'));
+		o.value('https://cfspeed.520131420.xyz/200mb.bin', _('CloudflareST 官方收錄 CDN 測速 (cfspeed 200MB)'));
 		o.value('https://speed.cloudflare.com/__down?bytes=99999999', _('Cloudflare 官方測速 (95MB，有每日總流量配額限制)'));
-		o.value('https://speed.cloudflare.com/__down?bytes=50000000', _('Cloudflare 官方測速 (50MB，有每日總流量配額限制)'));
 		o.value('custom', _('自定義測速 URL'));
-		o.default = 'https://speed.cloudflare.com/__down?bytes=99999999';
+		o.default = 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg';
 
 		o = s.taboption('general', form.Value, 'speed_url', _('自定義下載測速 URL'));
 		o.depends('speed_url_preset', 'custom');
-		o.default = 'https://speed.cloudflare.com/__down?bytes=99999999';
+		o.default = 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg';
 
 		o = s.taboption('sources', form.Flag, 'include_cf_v4', _('包含 Cloudflare 官方即時 IPv4 段'),
 			_('優先從官方 https://www.cloudflare.com/ips-v4 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
