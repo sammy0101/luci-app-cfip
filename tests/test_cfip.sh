@@ -204,13 +204,13 @@ echo "PASS Test 5: /24 subnet expansion & deduplication"
 # Test 6: Pass 2 and Pass 3 merge (replaces TCP ping latency/colo with Pass 2 true HTTP latency/colo)
 PASS2_RAW="$TMP_TEST_DIR/p2_raw.csv"
 cat > "$PASS2_RAW" <<'EOF'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
 172.64.78.10,4,4,0.00%,148.50,0.00,NRT
 172.64.78.20,4,4,0.00%,152.00,0.00,KIX
 EOF
 PASS3_RAW="$TMP_TEST_DIR/p3_raw.csv"
 cat > "$PASS3_RAW" <<'EOF'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
 172.64.78.10,4,4,0.00%,88.00,42.50,N/A
 172.64.78.20,4,4,0.00%,92.00,31.20,N/A
 EOF
@@ -253,15 +253,15 @@ for arg in "$@"; do
 	prev="$arg"
 done
 printf '%s|%s|%s\n' "$dd" "$httping" "$url" >> "$THREE_PASS_LOG"
-if [ "$url" = "https://www.cloudflare.com/cdn-cgi/trace" ]; then
+if [ "$url" = "https://speed.cloudflare.com/__down?bytes=0" ]; then
 	cat > "$out" <<'CSV'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
 172.64.78.10,4,4,0.00%,150.00,0.00,NRT
 172.64.78.20,4,4,0.00%,160.00,0.00,KIX
 CSV
 else
 	cat > "$out" <<'CSV'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
 172.64.78.10,4,4,0.00%,90.00,38.50,N/A
 172.64.78.20,4,4,0.00%,95.00,29.80,N/A
 CSV
@@ -300,12 +300,12 @@ CALL1="$(sed -n '1p' "$THREE_PASS_LOG")"
 CALL2="$(sed -n '2p' "$THREE_PASS_LOG")"
 CALL3="$(sed -n '3p' "$THREE_PASS_LOG")"
 
-if [ "$CALL1" != "1|1|https://www.cloudflare.com/cdn-cgi/trace" ]; then
-	echo "FAIL Test 7: Pass 1 should query official trace, got: $CALL1"
+if [ "$CALL1" != "1|1|https://speed.cloudflare.com/__down?bytes=0" ]; then
+	echo "FAIL Test 7: Pass 1 should query official 0-byte trace, got: $CALL1"
 	exit 1
 fi
-if [ "$CALL2" != "1|1|https://www.cloudflare.com/cdn-cgi/trace" ]; then
-	echo "FAIL Test 7: Pass 2 /24 HTTPing should query official trace, got: $CALL2"
+if [ "$CALL2" != "1|1|https://speed.cloudflare.com/__down?bytes=0" ]; then
+	echo "FAIL Test 7: Pass 2 /24 HTTPing should query official 0-byte trace, got: $CALL2"
 	exit 1
 fi
 if [ "$CALL3" != "0|0|${WORKER_URL}" ]; then
@@ -319,4 +319,4 @@ if [ "$FINAL_TXT" != "172.64.78.10#NRT(東京):150ms | 38.50 MB/s" ]; then
 	cat "$TMP_TEST_DIR/t7_out.txt"
 	exit 1
 fi
-echo "PASS Test 7: full 3-Pass pipeline verified (Pass 1 & 2 on CF trace, Pass 3 download-only on Worker, accurate HTTP latency merged)"
+echo "PASS Test 7: full 3-Pass pipeline verified (Pass 1 & 2 on CF 0-byte trace, Pass 3 download-only on Worker, accurate HTTP latency merged)"
