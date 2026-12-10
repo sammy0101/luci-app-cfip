@@ -2,7 +2,8 @@
 
 CFIP_GLOBAL_COLOS="HKG,MFM,TPE,KHH,NRT,KIX,FUK,OKA,ICN,SIN,KUL,JHB,KCH,BKK,CNX,URT,MNL,CEB,CRK,CGY,CGK,DPS,JOG,MLG,HAN,SGN,DAD,PNH,VTE,BWN,GUM,ULN,DEL,BOM,BLR,MAA,HYD,CCU,AMD,PNQ,COK,CNN,CJB,IXC,JAI,LKO,PAT,BBI,AGR,KNU,NAG,BDQ,UDR,AIP,LUH,JRG,TEZ,DAC,CGP,CMB,MLE,KTM,PBH,ISB,KHI,LHE,NQZ,FRU,DYU,PKX,SHA,CAN,SZX,FUO,FOC,HAK,SJW,TNA,TAO,KHN,KWE,HGH,CZX,KMG,CGO,TYN,CSX,DLC,CKG,XFN,JXG,XIY,TEN,HYN,ACX,LYA,AVA,LHW,WUH,CGD,SJC,LAX,SFO,SMF,SAN,SEA,PDX,LAS,PHX,DEN,SLC,ABQ,HNL,ANC,ORD,DFW,IAH,AUS,SAT,OKC,MCI,STL,OMA,MSP,FSD,MEM,BNA,IAD,EWR,JFK,BOS,PHL,PIT,CLE,CMH,CVG,DTW,IND,CLT,RDU,ATL,MIA,TPA,JAX,TLH,BGR,ORF,RIC,YYZ,YUL,YVR,YYC,YWG,YXE,YHZ,MEX,GDL,QRO,MTY,GUA,SJU,KIN,SDQ,STI,BGI,LHR,MAN,DUB,AMS,BRU,LUX,CDG,LYS,MRS,BOD,FRA,MUC,DUS,TXL,HAM,STR,ZRH,GVA,VIE,BTS,PRG,WAW,WRO,BUD,OTP,SOF,BEG,ZAG,LJU,SKP,TIA,PRN,ATH,SKG,MAD,BCN,LIS,MXP,FCO,PMO,MLA,LCA,CPH,ARN,GOT,OSL,HEL,KEF,TLL,RIX,VNO,KBP,KIV,IST,ADB,TBS,ALA,AKX,DME,LED,MSQ,GRU,GIG,VCP,BSB,CNF,CWB,POA,FLN,FOR,REC,SSA,BEL,MAO,GYN,VIX,CGB,PMW,UDI,RAO,SJP,SJK,SOD,QWJ,ARU,CFC,XAP,JOI,NVT,JDO,CAW,EZE,COR,NQN,SCL,ARI,ASU,BOG,MDE,CLO,BAQ,LIM,UIO,GYE,LPB,PTY,SJO,TGU,SAP,GEO,PBM,POS,GND,DXB,DOH,BAH,KWI,MCT,DMM,RUH,JED,AMM,BEY,TLV,HFA,ZDM,BGW,BSR,EBL,ISU,NJF,XNH,GYD,LLK,EVN,JNB,CPT,DUR,GBE,WDH,HRE,MPM,LUN,LLW,TNR,MRU,RUN,NBO,MBA,DAR,KGL,EBB,ADD,JIB,CAI,ALG,ORN,AAE,CZL,TUN,ACC,LOS,DKR,ABJ,ASK,OUA,DLA,FIH,LAD,SYD,MEL,BNE,PER,ADL,CBR,HBA,AKL,CHC,SUV,PPT,NOU"
 
-CFIP_HTTPING_PROBE_URL="https://www.cloudflare.com/cdn-cgi/trace"
+# 官方 0-byte 延遲探針，帶完整 CF-RAY 機房標頭且不消耗流量與 Worker 額度
+CFIP_HTTPING_PROBE_URL="https://speed.cloudflare.com/__down?bytes=0"
 
 CFIP_SPEED_URL_POOL="https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg
 https://down2.178965.xyz/download/200MB.zip
@@ -1244,7 +1245,14 @@ cfip_run_probe() {
 		cfst)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode" && ok=0
+				if ! cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode"; then
+					if [ "$httping" = "1" ] || [ -n "$cfcolo" ]; then
+						cfip_log WARN "Pass 1 HTTPing produced 0 matches (possible WAF/ICMP/colo block); falling back to TCPing scan"
+						cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" 0 "" "$has_verify" "$pass1_dd" "$colo_mode" && ok=0
+					fi
+				else
+					ok=0
+				fi
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
 				ok=1
@@ -1256,7 +1264,14 @@ cfip_run_probe() {
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode" && ok=0
+				if ! cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode"; then
+					if [ "$httping" = "1" ] || [ -n "$cfcolo" ]; then
+						cfip_log WARN "Pass 1 HTTPing produced 0 matches (possible WAF/ICMP/colo block); falling back to TCPing scan"
+						cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" 0 "" "$has_verify" "$pass1_dd" "$colo_mode" && ok=0
+					fi
+				else
+					ok=0
+				fi
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
 				cfip_probe_curl "$source_file" "$raw_csv" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$direct_connect" "$wan_dev" "$cfcolo" "$colo_mode" && ok=0
@@ -1302,12 +1317,17 @@ cfip_run_probe() {
 				exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
 				cfip_log INFO "Pass 1 kept $pass1_cnt verified subnets ($exp_total expanded IPs)"
 
-				# --- Pass 2: Full /24 depth scan with HTTPing + cfcolo against Cloudflare trace (0 Worker hits!) ---
-				cfip_log INFO "Pass 2: scanning all $exp_total expanded IPs with CloudflareST HTTPing & colo filter via official trace (Worker requests = 0)"
+				# --- Pass 2: Full /24 depth scan with HTTPing + cfcolo against speed.cloudflare.com/__down?bytes=0 (0 Worker hits!) ---
+				cfip_log INFO "Pass 2: scanning all $exp_total expanded IPs with CloudflareST HTTPing & colo filter via official 0-byte trace (Worker requests = 0)"
 				: > "$debug_out"
-				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" 0 "$CFIP_HTTPING_PROBE_URL" 0 1 "$cfcolo" 0 1 "$colo_mode" "$debug_out"; then
-					local p2_cnt target_dn
-					p2_cnt="$(cfip_count_csv_rows "$raw_csv2" 0)"
+				if ! cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" 0 "$CFIP_HTTPING_PROBE_URL" 0 1 "$cfcolo" 0 1 "$colo_mode" "$debug_out"; then
+					cfip_log WARN "Pass 2 HTTPing returned 0 matches; falling back to TCPing scan for Pass 2"
+					cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" 0 "$CFIP_HTTPING_PROBE_URL" 0 0 "" 0 1 "$colo_mode" "$debug_out" || true
+				fi
+
+				local p2_cnt target_dn
+				p2_cnt="$(cfip_count_csv_rows "$raw_csv2" 0)"
+				if [ "$p2_cnt" -gt 0 ]; then
 					target_dn="$(cfip_calc_test_dn "$top_n" "$has_verify")"
 					[ "$p2_cnt" -lt "$target_dn" ] && target_dn="$p2_cnt"
 
