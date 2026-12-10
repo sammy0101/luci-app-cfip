@@ -853,3 +853,84 @@ if [ "$CALL_CNT" != "1" ]; then
 	exit 1
 fi
 echo "PASS Test 23: -dn quota satisfied (60/60) skips trailing untested 0.00 rows without false retry"
+
+# Test 24: auto_expand_24=1 skips redundant Pass 2 domain HTTP check after Pass 1 already verified /24 subnets
+: > "$CFIP_LOG_FILE"
+CURL_CALLS_LOG="$TMP_TEST_DIR/curl_calls.log"
+: > "$CURL_CALLS_LOG"
+export CURL_CALLS_LOG
+
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+resolve=""
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		--resolve) resolve="$arg" ;;
+	esac
+	prev="$arg"
+done
+printf '%s\n' "$resolve" >> "$CURL_CALLS_LOG"
+printf '101'
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+
+TWO_PASS_CFST="$TMP_TEST_DIR/bin/two_pass_cfst"
+cat > "$TWO_PASS_CFST" <<'EOF'
+#!/bin/sh
+out=""
+dd="0"
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+	esac
+	[ "$arg" = "-dd" ] && dd="1"
+	prev="$arg"
+done
+if [ "$dd" = "1" ]; then
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.64.78.10,4,4,0.00%,150.00,0.00,SJC
+CSV
+else
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.64.78.130,4,4,0.00%,145.00,25.00,SJC
+172.64.78.137,4,4,0.00%,148.00,20.00,SJC
+CSV
+fi
+EOF
+chmod +x "$TWO_PASS_CFST"
+
+cat > "$MOCK_UCI_FILE" <<EOF
+probe_mode=cfst
+cfst_bin=${TWO_PASS_CFST}
+direct_connect=0
+auto_expand_24=1
+pass2_delay=0
+httping=0
+auto_switch_speed_url=0
+speed_url_preset=${PAR_V17}
+verify_domain=https://oto.swim.qzz.io
+verify_ws=1
+filter_zero_speed=1
+top_n=10
+output_format=ip_only
+EOF
+
+SRC_T24="$TMP_TEST_DIR/src_t24.txt"
+printf '172.64.78.10\n' > "$SRC_T24"
+if ! cfip_run_probe "$SRC_T24" "$TMP_TEST_DIR/t24_out.txt" "$TMP_TEST_DIR/t24_out.json"; then
+	echo "FAIL Test 24: cfip_run_probe failed"
+	cat "$CFIP_LOG_FILE"
+	exit 1
+fi
+CURL_CNT="$(wc -l < "$CURL_CALLS_LOG" | tr -d ' ')"
+if [ "$CURL_CNT" != "1" ] || ! grep -q "skipping redundant domain check" "$CFIP_LOG_FILE"; then
+	echo "FAIL Test 24: expected only 1 domain verification call (Pass 1) and Pass 2 skip, got $CURL_CNT calls"
+	cat "$CURL_CALLS_LOG"
+	cat "$CFIP_LOG_FILE"
+	exit 1
+fi
+echo "PASS Test 24: Pass 2 skips redundant domain HTTP check after Pass 1 WS/domain verification"
