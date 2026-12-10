@@ -1124,7 +1124,7 @@ cfip_run_probe() {
 	local pass1_src="${CFIP_RUN_DIR}/pass1_src.$$.txt"
 	local retry_src="${CFIP_RUN_DIR}/retry_src.$$.txt"
 	local debug_out="${CFIP_RUN_DIR}/cfst_dbg.$$.log"
-	local ok=1 used_cfst=0 pass1_dd=0
+	local ok=1 used_cfst=0 pass1_dd=0 pass1_domain_verified=0 pass1_domain_rejected=0
 
 	if [ "$auto_expand" = "1" ]; then
 		case "$probe_mode" in
@@ -1165,8 +1165,11 @@ cfip_run_probe() {
 		if [ "$has_verify" = "1" ]; then
 			cfip_dedup_by_24 "$raw_csv"
 			cfip_log INFO "Pass 1: running domain/WS pre-filter across $(cfip_count_csv_rows "$raw_csv" 0) unique /24 subnets (ws_upgrade=$verify_ws)"
-			if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" 0 0 0; then
+			if cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" 0 0 0; then
+				pass1_domain_verified=1
+			else
 				cfip_log ERROR "All Pass 1 candidates rejected by custom domain verification ($verify_domain)"
+				pass1_domain_rejected=1
 				ok=1
 			fi
 		fi
@@ -1216,7 +1219,7 @@ cfip_run_probe() {
 	fi
 
 	# Smart cross-host fallback speed_url retry for failed download slots within -dn budget
-	if [ "$used_cfst" = "1" ] && [ "$auto_switch" = "1" ]; then
+	if [ "$used_cfst" = "1" ] && [ "$auto_switch" = "1" ] && [ "$pass1_domain_rejected" = "0" ]; then
 		local tried_urls="$speed_url"
 		local target_dn
 		target_dn="$(cfip_calc_test_dn "$top_n" "$has_verify")"
@@ -1300,14 +1303,13 @@ cfip_run_probe() {
 	fi
 
 	if [ "$ok" -eq 0 ] && [ "$has_verify" = "1" ]; then
-		local pass2_ws="$verify_ws"
-		if [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ] && [ "$verify_ws" = "1" ]; then
-			pass2_ws="0"
-			cfip_log INFO "Pass 2: verifying candidates against domain without WebSocket Upgrade (already verified in Pass 1)"
-		fi
-		if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$pass2_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero" 0 0; then
-			cfip_log ERROR "All candidates rejected by custom domain verification ($verify_domain)"
-			ok=1
+		if [ "$pass1_domain_verified" = "1" ]; then
+			cfip_log INFO "Pass 2: skipping redundant domain check (all /24 subnets already verified in Pass 1)"
+		else
+			if ! cfip_verify_domain_csv "$raw_csv" "$verify_domain" "$verify_ws" "$top_n" "$direct_connect" "$wan_dev" "$filter_zero" 0 0; then
+				cfip_log ERROR "All candidates rejected by custom domain verification ($verify_domain)"
+				ok=1
+			fi
 		fi
 	fi
 
