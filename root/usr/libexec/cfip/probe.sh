@@ -3,10 +3,11 @@
 CFIP_GLOBAL_COLOS="HKG,MFM,TPE,KHH,NRT,KIX,FUK,OKA,ICN,SIN,KUL,JHB,KCH,BKK,CNX,URT,MNL,CEB,CRK,CGY,CGK,DPS,JOG,MLG,HAN,SGN,DAD,PNH,VTE,BWN,GUM,ULN,DEL,BOM,BLR,MAA,HYD,CCU,AMD,PNQ,COK,CNN,CJB,IXC,JAI,LKO,PAT,BBI,AGR,KNU,NAG,BDQ,UDR,AIP,LUH,JRG,TEZ,DAC,CGP,CMB,MLE,KTM,PBH,ISB,KHI,LHE,NQZ,FRU,DYU,PKX,SHA,CAN,SZX,FUO,FOC,HAK,SJW,TNA,TAO,KHN,KWE,HGH,CZX,KMG,CGO,TYN,CSX,DLC,CKG,XFN,JXG,XIY,TEN,HYN,ACX,LYA,AVA,LHW,WUH,CGD,SJC,LAX,SFO,SMF,SAN,SEA,PDX,LAS,PHX,DEN,SLC,ABQ,HNL,ANC,ORD,DFW,IAH,AUS,SAT,OKC,MCI,STL,OMA,MSP,FSD,MEM,BNA,IAD,EWR,JFK,BOS,PHL,PIT,CLE,CMH,CVG,DTW,IND,CLT,RDU,ATL,MIA,TPA,JAX,TLH,BGR,ORF,RIC,YYZ,YUL,YVR,YYC,YWG,YXE,YHZ,MEX,GDL,QRO,MTY,GUA,SJU,KIN,SDQ,STI,BGI,LHR,MAN,DUB,AMS,BRU,LUX,CDG,LYS,MRS,BOD,FRA,MUC,DUS,TXL,HAM,STR,ZRH,GVA,VIE,BTS,PRG,WAW,WRO,BUD,OTP,SOF,BEG,ZAG,LJU,SKP,TIA,PRN,ATH,SKG,MAD,BCN,LIS,MXP,FCO,PMO,MLA,LCA,CPH,ARN,GOT,OSL,HEL,KEF,TLL,RIX,VNO,KBP,KIV,IST,ADB,TBS,ALA,AKX,DME,LED,MSQ,GRU,GIG,VCP,BSB,CNF,CWB,POA,FLN,FOR,REC,SSA,BEL,MAO,GYN,VIX,CGB,PMW,UDI,RAO,SJP,SJK,SOD,QWJ,ARU,CFC,XAP,JOI,NVT,JDO,CAW,EZE,COR,NQN,SCL,ARI,ASU,BOG,MDE,CLO,BAQ,LIM,UIO,GYE,LPB,PTY,SJO,TGU,SAP,GEO,PBM,POS,GND,DXB,DOH,BAH,KWI,MCT,DMM,RUH,JED,AMM,BEY,TLV,HFA,ZDM,BGW,BSR,EBL,ISU,NJF,XNH,GYD,LLK,EVN,JNB,CPT,DUR,GBE,WDH,HRE,MPM,LUN,LLW,TNR,MRU,RUN,NBO,MBA,DAR,KGL,EBB,ADD,JIB,CAI,ALG,ORN,AAE,CZL,TUN,ACC,LOS,DKR,ABJ,ASK,OUA,DLA,FIH,LAD,SYD,MEL,BNE,PER,ADL,CBR,HBA,AKL,CHC,SUV,PPT,NOU"
 
 CFIP_SPEED_URL_POOL="https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg
-https://download.parallels.com/desktop/v18/18.0.1-53056/ParallelsDesktop-18.0.1-53056.dmg
 https://w.7rs.net/speedtest/200MiB.test
 https://down2.178965.xyz/download/200MB.zip
 https://cfspeed.520131420.xyz/200mb.bin
+https://speed.cloudflare.com/__down?bytes=99999999
+https://download.parallels.com/desktop/v18/18.0.1-53056/ParallelsDesktop-18.0.1-53056.dmg
 https://download.parallels.com/desktop/v15/15.1.5-47309/ParallelsDesktop-15.1.5-47309.dmg"
 
 cfip_sanitize_cfcolo() {
@@ -29,9 +30,52 @@ cfip_sanitize_delay() {
 	fi
 }
 
+cfip_url_host() {
+	printf '%s' "$1" | awk -F/ '{print tolower($3)}' | awk -F: '{print $1}'
+}
+
+cfip_url_port() {
+	local hp port
+	hp="$(printf '%s' "$1" | awk -F/ '{print $3}')"
+	port="${hp#*:}"
+	if [ "$port" != "$hp" ] && [ -n "$port" ]; then
+		printf '%s' "$port"
+	else
+		case "$1" in
+			http://*) printf '80' ;;
+			*) printf '443' ;;
+		esac
+	fi
+}
+
 cfip_pick_fallback_speed_url() {
 	local tried_pipe="$1"
-	local cand
+	local tried_hosts=""
+	local cand cand_host old_ifs u u_host
+
+	old_ifs="$IFS"
+	IFS='|'
+	for u in $tried_pipe; do
+		[ -z "$u" ] && continue
+		u_host="$(cfip_url_host "$u")"
+		[ -n "$u_host" ] && tried_hosts="${tried_hosts}|${u_host}"
+	done
+	IFS="$old_ifs"
+
+	# Pass 1: strictly prefer a different provider/host first
+	for cand in $CFIP_SPEED_URL_POOL; do
+		case "|${tried_pipe}|" in
+			*"|${cand}|"*) continue ;;
+		esac
+		cand_host="$(cfip_url_host "$cand")"
+		case "${tried_hosts}|" in
+			*"|${cand_host}|"*) continue ;;
+		esac
+		printf '%s' "$cand"
+		return 0
+	done
+
+	# Pass 2: only fall back to a same-host alternate URL after all distinct hosts are exhausted
 	for cand in $CFIP_SPEED_URL_POOL; do
 		case "|${tried_pipe}|" in
 			*"|${cand}|"*) continue ;;
@@ -42,6 +86,65 @@ cfip_pick_fallback_speed_url() {
 		esac
 	done
 	return 1
+}
+
+cfip_check_speed_url_alive() {
+	local url="$1"
+	local probe_ip="${2:-}"
+	local trusted="${3:-0}"
+	local direct_connect="${4:-1}"
+	local wan_dev="${5:-}"
+	local host port curl_cmd real_curl code resolve_ip
+
+	command -v curl >/dev/null 2>&1 || return 0
+	host="$(cfip_url_host "$url")"
+	port="$(cfip_url_port "$url")"
+
+	curl_cmd="curl"
+	real_curl="$(command -v curl 2>/dev/null || true)"
+	if [ "$direct_connect" = "1" ] && [ -n "$real_curl" ] && ln -sf "$real_curl" "${CFIP_RUN_DIR}/cfip_curl" 2>/dev/null; then
+		curl_cmd="${CFIP_RUN_DIR}/cfip_curl"
+	fi
+
+	set -- -sS -o /dev/null --connect-timeout 2 --max-time 4 -r 0-65535 -w '%{http_code}'
+	if [ -n "$probe_ip" ] && [ -n "$host" ]; then
+		resolve_ip="$probe_ip"
+		case "$probe_ip" in
+			*:*) resolve_ip="[$probe_ip]" ;;
+		esac
+		set -- "$@" --resolve "${host}:${port}:${resolve_ip}"
+	fi
+	if [ "$direct_connect" = "1" ]; then
+		set -- "$@" --noproxy '*'
+		if [ -n "$wan_dev" ]; then
+			set -- "$@" --interface "$wan_dev"
+		fi
+	fi
+
+	code="$("$curl_cmd" "$@" "$url" 2>/dev/null || true)"
+	rm -f "${CFIP_RUN_DIR}/cfip_curl"
+	code="$(printf '%s' "$code" | tr -cd '0-9' | cut -c1-3)"
+	[ -z "$code" ] && code="000"
+
+	case "$code" in
+		200|206|301|302|307|308)
+			return 0
+			;;
+		403|404|410|429|5*)
+			cfip_log WARN "Pre-flight check rejected fallback URL $url (HTTP $code)"
+			return 1
+			;;
+		000)
+			if [ "$trusted" = "1" ]; then
+				cfip_log WARN "Pre-flight check failed on fallback URL $url via known-good IP $probe_ip (HTTP 000)"
+				return 1
+			fi
+			return 0
+			;;
+		*)
+			return 0
+			;;
+	esac
 }
 
 cfip_extract_zero_speed_ips() {
@@ -238,7 +341,7 @@ cfip_probe_cfst() {
 	local disable_dl="${13:-0}"
 	local colo_mode="${14:-whitelist}"
 	local debug_file="${15:-}"
-	local test_dn cfst_log cfst_rc last_line effective_cfcolo colo_desc
+	local test_dn cfst_log cfst_rc last_line effective_cfcolo colo_desc row_cnt
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
 	effective_cfcolo="$cfcolo"
@@ -292,7 +395,8 @@ cfip_probe_cfst() {
 		tr '\r' '\n' < "$cfst_log" | grep '\[调试\]' | head -n 5 > "$debug_file" 2>/dev/null || true
 	fi
 
-	if [ "$cfst_rc" -ne 0 ] || [ ! -s "$raw_csv" ]; then
+	row_cnt="$(cfip_count_csv_rows "$raw_csv" 0)"
+	if [ "$cfst_rc" -ne 0 ] || [ ! -s "$raw_csv" ] || [ "$row_cnt" -eq 0 ]; then
 		last_line="$(tr '\r' '\n' < "$cfst_log" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 3 | tr '\n' ' ' | sed 's/[[:space:]][[:space:]]*/ /g')"
 		cfip_log WARN "CloudflareST output (0 matches or error): ${last_line:-none}"
 		rm -f "$cfst_log"
@@ -322,7 +426,7 @@ cfip_probe_curl() {
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
 
-	host="$(printf '%s' "$speed_url" | awk -F/ '{print $3}' | awk -F: '{print $1}')"
+	host="$(cfip_url_host "$speed_url")"
 	if [ -z "$host" ]; then
 		host="speed.cloudflare.com"
 	fi
@@ -447,17 +551,9 @@ cfip_verify_domain_csv() {
 		*) verify_url="https://${verify_url}" ;;
 	esac
 
-	local v_hostport v_host v_port
-	v_hostport="$(printf '%s' "$verify_url" | awk -F/ '{print $3}')"
-	v_host="${v_hostport%%:*}"
-	if [ "$v_hostport" != "$v_host" ]; then
-		v_port="${v_hostport#*:}"
-	else
-		case "$verify_url" in
-			http://*) v_port="80" ;;
-			*) v_port="443" ;;
-		esac
-	fi
+	local v_host v_port
+	v_host="$(cfip_url_host "$verify_url")"
+	v_port="$(cfip_url_port "$verify_url")"
 
 	if [ -z "$v_host" ]; then
 		cfip_log WARN "Invalid verify_domain URL ($verify_url); skipping domain verification"
@@ -472,13 +568,23 @@ cfip_verify_domain_csv() {
 	fi
 
 	local out_csv="${raw_csv}.verified.$$"
+	local vdir="${CFIP_RUN_DIR}/vfy.$$"
 	local line_no=0 kept=0 checked=0 rejected=0
+	local cand_idx=0 batch_start=1 in_flight=0 pids=""
+	local batch_size=6
 	local line ip spd resolve_ip code check_label
+	local i c_ip c_line c_code p stop_early=0
 
+	if [ "${max_keep:-0}" -gt 0 ] 2>/dev/null || [ "${max_checked:-0}" -gt 0 ] 2>/dev/null; then
+		batch_size=1
+	fi
+
+	mkdir -p "$vdir"
+	: > "$out_csv"
 	check_label="domain"
 	[ "$verify_ws" = "1" ] && check_label="domain/WS"
 
-	cfip_log INFO "Verifying candidates against custom domain: $verify_url (ws_upgrade=$verify_ws, filter_zero=$filter_zero)"
+	cfip_log INFO "Verifying candidates against custom domain: $verify_url (ws_upgrade=$verify_ws, filter_zero=$filter_zero, concurrency=$batch_size)"
 
 	while IFS= read -r line; do
 		line_no=$((line_no + 1))
@@ -502,6 +608,10 @@ cfip_verify_domain_csv() {
 			break
 		fi
 
+		cand_idx=$((cand_idx + 1))
+		printf '%s\n' "$ip" > "${vdir}/ip.${cand_idx}"
+		printf '%s\n' "$line" > "${vdir}/line.${cand_idx}"
+
 		resolve_ip="$ip"
 		case "$ip" in
 			*:*) resolve_ip="[$ip]" ;;
@@ -524,25 +634,87 @@ cfip_verify_domain_csv() {
 			fi
 		fi
 
-		checked=$((checked + 1))
-		code="$("$curl_cmd" "$@" "$verify_url" 2>/dev/null || true)"
-		code="$(printf '%s' "$code" | tr -cd '0-9' | cut -c1-3)"
-		[ -z "$code" ] && code="000"
+		if [ "$batch_size" -le 1 ]; then
+			c_code="$("$curl_cmd" "$@" "$verify_url" 2>/dev/null || true)"
+			c_code="$(printf '%s' "$c_code" | tr -cd '0-9' | cut -c1-3)"
+			[ -z "$c_code" ] && c_code="000"
+			printf '%s' "$c_code" > "${vdir}/code.${cand_idx}"
+			in_flight=1
+		else
+			(
+				code="$("$curl_cmd" "$@" "$verify_url" 2>/dev/null || true)"
+				code="$(printf '%s' "$code" | tr -cd '0-9' | cut -c1-3)"
+				[ -z "$code" ] && code="000"
+				printf '%s' "$code" > "${vdir}/code.${cand_idx}"
+			) &
+			pids="${pids} $!"
+			in_flight=$((in_flight + 1))
+		fi
 
-		case "$code" in
-			101|2*|3*|400|404|405|426)
-				printf '%s\n' "$line" >> "$out_csv"
-				kept=$((kept + 1))
-				cfip_log INFO "Passed $ip during $check_label check (HTTP $code on $verify_url)"
-				;;
-			*)
-				rejected=$((rejected + 1))
-				cfip_log WARN "Rejected $ip during $check_label check (HTTP $code on $verify_url)"
-				;;
-		esac
+		if [ "$in_flight" -ge "$batch_size" ]; then
+			for p in $pids; do
+				wait "$p" 2>/dev/null || true
+			done
+			pids=""
+			in_flight=0
+			i="$batch_start"
+			while [ "$i" -le "$cand_idx" ]; do
+				c_ip="$(cat "${vdir}/ip.${i}" 2>/dev/null || true)"
+				c_line="$(cat "${vdir}/line.${i}" 2>/dev/null || true)"
+				c_code="$(cat "${vdir}/code.${i}" 2>/dev/null || echo '000')"
+				checked=$((checked + 1))
+				case "$c_code" in
+					101|2*|3*|400|404|405|426)
+						printf '%s\n' "$c_line" >> "$out_csv"
+						kept=$((kept + 1))
+						cfip_log INFO "Passed $c_ip during $check_label check (HTTP $c_code on $verify_url)"
+						;;
+					*)
+						rejected=$((rejected + 1))
+						cfip_log WARN "Rejected $c_ip during $check_label check (HTTP $c_code on $verify_url)"
+						;;
+				esac
+				if [ "$max_keep" -gt 0 ] 2>/dev/null && [ "$kept" -ge "$max_keep" ]; then
+					stop_early=1
+					break
+				fi
+				if [ "$max_checked" -gt 0 ] 2>/dev/null && [ "$checked" -ge "$max_checked" ]; then
+					stop_early=1
+					break
+				fi
+				i=$((i + 1))
+			done
+			batch_start=$((cand_idx + 1))
+			[ "$stop_early" -eq 1 ] && break
+		fi
 	done < "$raw_csv"
 
-	rm -f "${CFIP_RUN_DIR}/cfip_curl"
+	if [ "$in_flight" -gt 0 ]; then
+		for p in $pids; do
+			wait "$p" 2>/dev/null || true
+		done
+		i="$batch_start"
+		while [ "$i" -le "$cand_idx" ]; do
+			c_ip="$(cat "${vdir}/ip.${i}" 2>/dev/null || true)"
+			c_line="$(cat "${vdir}/line.${i}" 2>/dev/null || true)"
+			c_code="$(cat "${vdir}/code.${i}" 2>/dev/null || echo '000')"
+			checked=$((checked + 1))
+			case "$c_code" in
+				101|2*|3*|400|404|405|426)
+					printf '%s\n' "$c_line" >> "$out_csv"
+					kept=$((kept + 1))
+					cfip_log INFO "Passed $c_ip during $check_label check (HTTP $c_code on $verify_url)"
+					;;
+				*)
+					rejected=$((rejected + 1))
+					cfip_log WARN "Rejected $c_ip during $check_label check (HTTP $c_code on $verify_url)"
+					;;
+			esac
+			i=$((i + 1))
+		done
+	fi
+
+	rm -rf "$vdir" "${CFIP_RUN_DIR}/cfip_curl"
 	mv "$out_csv" "$raw_csv"
 	cfip_log INFO "Domain verification complete: checked=$checked, passed=$kept, rejected=$rejected (target_top=$top_n)"
 	[ "$kept" -gt 0 ]
@@ -914,7 +1086,7 @@ cfip_run_probe() {
 	direct_connect="$(cfip_uci_get direct_connect '1')"
 	direct_nft="$(cfip_uci_get direct_nft_bypass '1')"
 	httping="$(cfip_uci_get httping '0')"
-	colo_mode="$(cfip_uci_get colo_mode 'whitelist')"
+	colo_mode="$(cfip_uci_get colo_mode 'blacklist')"
 	cfcolo="$(cfip_uci_get cfcolo '')"
 	verify_domain="$(cfip_uci_get verify_domain '')"
 	verify_ws="$(cfip_uci_get verify_ws '1')"
@@ -1027,14 +1199,15 @@ cfip_run_probe() {
 		fi
 	fi
 
-	# Automatic fallback speed_url retry for 0.00 MB/s IPs or quota/429 failure
+	# Smart cross-host fallback speed_url retry for 0.00 MB/s IPs or quota/429 failure
 	if [ "$used_cfst" = "1" ] && [ "$auto_switch" = "1" ]; then
 		local tried_urls="$speed_url"
 		local retry_round=0
-		while [ "$retry_round" -lt 2 ]; do
+		local url_probes=0
+		while [ "$retry_round" -lt 3 ] && [ "$url_probes" -lt 6 ]; do
 			local need_full_retry=0
 			local zero_cnt=0
-			if [ "$ok" -ne 0 ] || [ ! -s "$raw_csv" ]; then
+			if [ "$ok" -ne 0 ] || [ ! -s "$raw_csv" ] || [ "$(cfip_count_csv_rows "$raw_csv" 0)" -eq 0 ]; then
 				need_full_retry=1
 			else
 				local tot_now ok_now
@@ -1050,6 +1223,17 @@ cfip_run_probe() {
 			alt_url="$(cfip_pick_fallback_speed_url "$tried_urls" || true)"
 			[ -z "$alt_url" ] && break
 			tried_urls="${tried_urls}|${alt_url}"
+			url_probes=$((url_probes + 1))
+
+			local probe_ip="" probe_trusted=0
+			if [ "$need_full_retry" -eq 0 ] && [ -s "$raw_csv" ]; then
+				probe_ip="$(awk -F',' 'NR>1{gsub(/\r|^[[:space:]]+|[[:space:]]+$/,"",$1); if($1!="" && ($6+0)>0){print $1; exit}}' "$raw_csv")"
+				[ -n "$probe_ip" ] && probe_trusted=1
+			fi
+			if ! cfip_check_speed_url_alive "$alt_url" "$probe_ip" "$probe_trusted" "$direct_connect" "$wan_dev"; then
+				continue
+			fi
+
 			retry_round=$((retry_round + 1))
 
 			local retry_csv="${CFIP_RUN_DIR}/probe_retry.$$.csv"
@@ -1059,23 +1243,23 @@ cfip_run_probe() {
 
 			if [ "$need_full_retry" -eq 1 ]; then
 				[ -s "$retry_src" ] || break
-				cfip_log WARN "Speed test failed or hit quota; retrying scan (#$retry_round) with alternate URL: $alt_url"
+				cfip_log WARN "Speed test failed or hit quota; smart retry (#$retry_round) with alternate provider URL: $alt_url"
 				if cfip_probe_cfst "$retry_src" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
 					mv "$retry_csv" "$raw_csv"
 					ok=0
-					cfip_log INFO "Fallback scan #$retry_round finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
+					cfip_log INFO "Smart fallback scan #$retry_round finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
 				fi
 			else
 				if cfip_extract_zero_speed_ips "$raw_csv" "$zero_ips"; then
 					local z_lines
 					z_lines="$(wc -l < "$zero_ips" 2>/dev/null || echo 0)"
-					cfip_log WARN "Detected $z_lines zero-speed (0.00 MB/s) IPs; re-testing them (#$retry_round) with alternate URL: $alt_url"
+					cfip_log WARN "Detected $z_lines zero-speed (0.00 MB/s) IPs; smart re-test (#$retry_round) with alternate provider URL: $alt_url"
 					local retry_top="$top_n"
 					[ "$z_lines" -gt "$retry_top" ] && retry_top="$z_lines"
-					if cfip_probe_cfst "$zero_ips" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$retry_top" 0 "" "$has_verify" 0 "$colo_mode" "$debug_out"; then
+					if cfip_probe_cfst "$zero_ips" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$retry_top" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
 						cfip_merge_prefer_nonzero "$raw_csv" "$retry_csv" "$merged_csv"
 						mv "$merged_csv" "$raw_csv"
-						cfip_log INFO "Fallback retry #$retry_round merged: speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
+						cfip_log INFO "Smart fallback retry #$retry_round merged: speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
 					fi
 				else
 					rm -f "$zero_ips"
@@ -1092,7 +1276,7 @@ cfip_run_probe() {
 		local nonzero_cnt
 		nonzero_cnt="$(cfip_count_csv_rows "$raw_csv" 1)"
 		if [ "$nonzero_cnt" -eq 0 ]; then
-			cfip_log ERROR "All $(cfip_count_csv_rows "$raw_csv" 0) candidates failed download speed test even after fallback URL retries"
+			cfip_log ERROR "All $(cfip_count_csv_rows "$raw_csv" 0) candidates failed download speed test even after smart fallback URL retries"
 			ok=1
 		fi
 	fi
