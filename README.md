@@ -11,14 +11,16 @@
 - **現代 LuCI 前端**：純 JavaScript (`L.form` / `L.Poll`) + `rpcd` `ubus` 後端，不依賴 `luci-compat`。
 - **強制直連防代理繞過**：
   - 自動清除代理環境變數、綁定真實 WAN 出口介面（`ubus` 自動偵測或手動指定）。
-  - 以 `cgroupv2 + nftables + ip rule` 僅針對測速進程繞過本機代理插件（OpenClash / Passwall / Passwall2 / HomeProxy / Nikki），不影響 LAN 設備。
+  - 以 `cgroupv2 + nftables + ip rule` 僅針對測速進程繞過本機代理插件（OpenClash / Passwall / Passwall2 / HomeProxy / Nikki），不影響 LAN 設備；建立規則前自動冪等清理異常中斷殘留規則。
   - 針對 `honk` / `dae` 等 eBPF 代理提供 `cfst` / `cfip_curl` 專屬進程名隔離。
-- **雙模式測速與機房篩選**：
+- **雙模式測速、智慧換源與機房篩選**：
   - **CloudflareST (`cfst`)**：介面一鍵下載/更新（支援 `amd64` / `arm64` / `armv7` / `386`），內建 6 組 GitHub 下載加速鏡像與自定義地址。
+  - **智慧跨源換源重測**：出現下載失敗或配額/限流時，自動依 `-dn` 實際測速缺口計算失敗數量（不誤判未測速的 `0.00` 候選列），跳過同主機來源並先以輕量預檢排除 `403`/`404`/`429`/`5xx` 失效源，再保留 `httping` 與 `cfcolo` 條件重測。
   - **內建 `curl` 備援模式**：無需外部二進制檔即可透過 `curl --resolve --interface` 測試 TLS TTFB、下載速度並解析 `CF-RAY` 機房。
-  - **HTTPing 與機房對照表**：支援 `-httping` 與 `-cfcolo` 篩選，輸入框旁附設 **`?`** 互動視窗（含 69 個機房中英文代碼，支援點擊勾選與一鍵排除香港 `HKG`）。
-- **自訂網域 / WebSocket 403 驗證**：
-  - 可填入自己的網域或 WebSocket 端點（例如 `https://your.domain.com/ws`），於測速後以真實 TLS SNI 與 `HTTP/1.1 Upgrade: websocket` 握手實測，自動剔除邊緣回傳 `403` / `5xx` / 超時的不可用 IP（正確認別 `101 Switching Protocols`）。
+  - **HTTPing 與機房對照表**：支援 `-httping` 與 `-cfcolo` 黑/白名單篩選，輸入框旁附設 **`?`** 互動視窗（含 300+ 個全球機房中英文代碼，支援搜尋、點擊勾選與一鍵排除不支援 AI 地區）。
+- **自訂網域 / WebSocket 403 驗證與 `/24` 深度展開**：
+  - 可填入自己的網域或 WebSocket 端點（例如 `https://your.domain.com/ws`），支援兩階段 `/24` 展開優選（第一輪延遲預篩 + 並發 WebSocket 握手驗證，第二輪冷卻後全量測速與網域複驗），自動剔除邊緣回傳 `403` / `5xx` / 超時的不可用 IP（正確認別 `101 Switching Protocols`）。
+  - 可選擇自動將通過驗證的新發現黃金 `/24` 網段去重寫入「自訂 IP 源」。
 - **統一 IP 源管理**：
   - 勾選官方段時優先從 `https://www.cloudflare.com/ips-v4` / `ips-v6` 即時拉取最新網段（離線自動降級內建備份）。
   - 單一輸入框自動識別混用的單一 IP、`IP:PORT#備註`、`[IPv6]:PORT#備註`、CIDR 網段與 `http(s)://` 遠端訂閱網址，自動拉取合併去重。
@@ -119,8 +121,8 @@ apk del luci-app-cfip
    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out cfip-private.pem
    ```
 2. 前往 [sammy0101/luci-app-cfip Secrets 設定](https://github.com/sammy0101/luci-app-cfip/settings/secrets/actions) → **New repository secret**，建立名為 `APK_SIGN_KEY` 的 Secret 並貼上私鑰完整內容。
-3. 前往 GitHub **Actions → Build & Test luci-app-cfip (OpenWrt 25.12.6) → Run workflow**：
-   - 勾選 `Publish GitHub Release after build`，並於 `release_tag` 填入遞增版號（例如 `v1.0.10`），CI 會自動同步更新 `PKG_VERSION`、執行 11 項單元測試、編譯並簽章 `.apk`、連同 `luci-app-cfip.pem` 一併發佈至 Release。
+3. 前往 GitHub **Actions → Build & Test luci-app-cfip → Run workflow**：
+   - 勾選 `Publish GitHub Release after build`，並於 `release_tag` 填入遞增版號（例如 `v1.0.10`），CI 會自動同步更新 `PKG_VERSION`、執行 23 項單元測試、編譯並簽章 `.apk`、連同 `luci-app-cfip.pem` 一併發佈至 Release。
 
 ---
 
