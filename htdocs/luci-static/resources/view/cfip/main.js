@@ -214,7 +214,7 @@ function getCurrentColoMode() {
 	var el = document.getElementById('widget.cbid.cfip.main.colo_mode');
 	if (el && el.value)
 		return el.value;
-	return uci.get('cfip', 'main', 'colo_mode') || 'whitelist';
+	return uci.get('cfip', 'main', 'colo_mode') || 'blacklist';
 }
 
 function showColoModal(inputEl) {
@@ -574,7 +574,7 @@ return view.extend({
 		o.depends('httping', '1');
 		o.value('blacklist', _('黑名單模式（排除下方填入的機房，其餘全球機房全部允許）'));
 		o.value('whitelist', _('白名單模式（僅保留下方填入的機房）'));
-		o.default = 'whitelist';
+		o.default = 'blacklist';
 
 		o = s.taboption('general', form.Value, 'cfcolo', _('機房代碼列表 (-cfcolo，留空不限地區)'),
 			_('點擊右側「?」按鈕可開啟全球 300+ 機房表並一鍵排除不支援 AI 的地區；多個代碼以英文逗號分隔。'));
@@ -640,7 +640,7 @@ return view.extend({
 
 		o = s.taboption('general', form.Value, 'max_latency', _('最大平均延遲上限 (ms)'));
 		o.datatype = 'uinteger';
-		o.default = '400';
+		o.default = '250';
 
 		o = s.taboption('general', form.Value, 'min_speed', _('最低下載速度下限 (MB/s，0 表示不限)'));
 		o.default = '0';
@@ -669,8 +669,8 @@ return view.extend({
 		o.depends('speed_url_preset', 'custom');
 		o.default = 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg';
 
-		o = s.taboption('general', form.Flag, 'auto_switch_speed_url', _('出現 0 MB/s 或配額滿時自動換源重測'),
-			_('建議開啟：偵測到 0.00 MB/s 或 429 滿額時，僅針對失敗的 0 MB/s IP 自動切換至備用測速源重測（最多輪替 2 個備援源）。'));
+		o = s.taboption('general', form.Flag, 'auto_switch_speed_url', _('出現 0 MB/s 或配額滿時智慧換源重測'),
+			_('建議開啟：偵測到 0.00 MB/s 或 429/403 配額限制時，自動跳過同主機網址並優先切換至不同來源（先預檢可用性再針對失敗 IP 重測，最多輪替 3 個跨源備援）。'));
 		o.default = '1';
 
 		o = s.taboption('sources', form.Flag, 'include_cf_v4', _('包含 Cloudflare 官方即時 IPv4 段'),
