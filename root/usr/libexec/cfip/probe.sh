@@ -2,6 +2,8 @@
 
 CFIP_GLOBAL_COLOS="HKG,MFM,TPE,KHH,NRT,KIX,FUK,OKA,ICN,SIN,KUL,JHB,KCH,BKK,CNX,URT,MNL,CEB,CRK,CGY,CGK,DPS,JOG,MLG,HAN,SGN,DAD,PNH,VTE,BWN,GUM,ULN,DEL,BOM,BLR,MAA,HYD,CCU,AMD,PNQ,COK,CNN,CJB,IXC,JAI,LKO,PAT,BBI,AGR,KNU,NAG,BDQ,UDR,AIP,LUH,JRG,TEZ,DAC,CGP,CMB,MLE,KTM,PBH,ISB,KHI,LHE,NQZ,FRU,DYU,PKX,SHA,CAN,SZX,FUO,FOC,HAK,SJW,TNA,TAO,KHN,KWE,HGH,CZX,KMG,CGO,TYN,CSX,DLC,CKG,XFN,JXG,XIY,TEN,HYN,ACX,LYA,AVA,LHW,WUH,CGD,SJC,LAX,SFO,SMF,SAN,SEA,PDX,LAS,PHX,DEN,SLC,ABQ,HNL,ANC,ORD,DFW,IAH,AUS,SAT,OKC,MCI,STL,OMA,MSP,FSD,MEM,BNA,IAD,EWR,JFK,BOS,PHL,PIT,CLE,CMH,CVG,DTW,IND,CLT,RDU,ATL,MIA,TPA,JAX,TLH,BGR,ORF,RIC,YYZ,YUL,YVR,YYC,YWG,YXE,YHZ,MEX,GDL,QRO,MTY,GUA,SJU,KIN,SDQ,STI,BGI,LHR,MAN,DUB,AMS,BRU,LUX,CDG,LYS,MRS,BOD,FRA,MUC,DUS,TXL,HAM,STR,ZRH,GVA,VIE,BTS,PRG,WAW,WRO,BUD,OTP,SOF,BEG,ZAG,LJU,SKP,TIA,PRN,ATH,SKG,MAD,BCN,LIS,MXP,FCO,PMO,MLA,LCA,CPH,ARN,GOT,OSL,HEL,KEF,TLL,RIX,VNO,KBP,KIV,IST,ADB,TBS,ALA,AKX,DME,LED,MSQ,GRU,GIG,VCP,BSB,CNF,CWB,POA,FLN,FOR,REC,SSA,BEL,MAO,GYN,VIX,CGB,PMW,UDI,RAO,SJP,SJK,SOD,QWJ,ARU,CFC,XAP,JOI,NVT,JDO,CAW,EZE,COR,NQN,SCL,ARI,ASU,BOG,MDE,CLO,BAQ,LIM,UIO,GYE,LPB,PTY,SJO,TGU,SAP,GEO,PBM,POS,GND,DXB,DOH,BAH,KWI,MCT,DMM,RUH,JED,AMM,BEY,TLV,HFA,ZDM,BGW,BSR,EBL,ISU,NJF,XNH,GYD,LLK,EVN,JNB,CPT,DUR,GBE,WDH,HRE,MPM,LUN,LLW,TNR,MRU,RUN,NBO,MBA,DAR,KGL,EBB,ADD,JIB,CAI,ALG,ORN,AAE,CZL,TUN,ACC,LOS,DKR,ABJ,ASK,OUA,DLA,FIH,LAD,SYD,MEL,BNE,PER,ADL,CBR,HBA,AKL,CHC,SUV,PPT,NOU"
 
+CFIP_HTTPING_PROBE_URL="https://www.cloudflare.com/cdn-cgi/trace"
+
 CFIP_SPEED_URL_POOL="https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg
 https://down2.178965.xyz/download/200MB.zip
 https://cfspeed.520131420.xyz/200mb.bin
@@ -228,6 +230,50 @@ cfip_build_cfcolo_from_blacklist() {
 	}'
 }
 
+cfip_filter_csv_by_colo() {
+	local csv_file="$1"
+	local cfcolo="$2"
+	local colo_mode="${3:-whitelist}"
+	local out_csv="${csv_file}.colo.$$"
+
+	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
+	[ -z "$cfcolo" ] && return 0
+	[ -s "$csv_file" ] || return 0
+
+	if [ "$colo_mode" = "blacklist" ]; then
+		awk -F',' -v list="$cfcolo" '
+		BEGIN {
+			n = split(list, arr, ",")
+			for (i = 1; i <= n; i++) {
+				if (arr[i] != "") bad[arr[i]] = 1
+			}
+		}
+		NR == 1 { print; next }
+		{
+			gsub(/\r/, "", $0)
+			c = toupper($7)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", c)
+			if (c == "" || c == "N/A" || !(c in bad)) print
+		}' "$csv_file" > "$out_csv"
+	else
+		awk -F',' -v list="$cfcolo" '
+		BEGIN {
+			n = split(list, arr, ",")
+			for (i = 1; i <= n; i++) {
+				if (arr[i] != "") allow[arr[i]] = 1
+			}
+		}
+		NR == 1 { print; next }
+		{
+			gsub(/\r/, "", $0)
+			c = toupper($7)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", c)
+			if (c == "" || c == "N/A" || (c in allow)) print
+		}' "$csv_file" > "$out_csv"
+	fi
+	mv "$out_csv" "$csv_file"
+}
+
 cfip_sample_candidates_from_sources() {
 	local source_file="$1"
 	local sample_file="$2"
@@ -359,7 +405,7 @@ cfip_probe_cfst() {
 	local colo_mode="${14:-whitelist}"
 	local debug_file="${15:-}"
 	local override_dn="${16:-0}"
-	local test_dn cfst_log cfst_rc last_line effective_cfcolo colo_desc row_cnt
+	local test_dn cfst_log cfst_rc last_line effective_cfcolo colo_desc row_cnt effective_url
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
 	effective_cfcolo="$cfcolo"
@@ -374,14 +420,19 @@ cfip_probe_cfst() {
 		fi
 	fi
 
-	set -- -f "$source_file" -n "$threads" -tl "$max_latency" -url "$speed_url" -o "$raw_csv"
+	effective_url="$speed_url"
+	if [ "$disable_dl" = "1" ] && [ "$httping" = "1" ]; then
+		effective_url="$CFIP_HTTPING_PROBE_URL"
+	fi
+
+	set -- -f "$source_file" -n "$threads" -tl "$max_latency" -url "$effective_url" -o "$raw_csv"
 	if [ "${min_latency:-0}" -gt 0 ] 2>/dev/null; then
 		set -- "$@" -tll "$min_latency"
 	fi
 
 	if [ "$disable_dl" = "1" ]; then
 		set -- "$@" -dd
-		cfip_log INFO "Running CloudflareST (Pass 1 latency-only -dd): $cfst_bin -n $threads -tll $min_latency -tl $max_latency httping=$httping colo=$colo_desc (direct=$CFIP_DIRECT_ACTIVE)"
+		cfip_log INFO "Running CloudflareST (Pass 1 latency-only -dd): $cfst_bin -n $threads -tll $min_latency -tl $max_latency httping=$httping colo=$colo_desc probe_url=$effective_url (direct=$CFIP_DIRECT_ACTIVE)"
 	else
 		if [ "${override_dn:-0}" -gt 0 ] 2>/dev/null; then
 			test_dn="$override_dn"
@@ -393,7 +444,7 @@ cfip_probe_cfst() {
 			set -- "$@" -sl "$min_speed"
 		fi
 		[ -n "$debug_file" ] && set -- "$@" -debug
-		cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping colo=$colo_desc url=$speed_url (direct=$CFIP_DIRECT_ACTIVE)"
+		cfip_log INFO "Running CloudflareST: $cfst_bin -n $threads -tll $min_latency -tl $max_latency -dn $test_dn httping=$httping colo=$colo_desc url=$effective_url (direct=$CFIP_DIRECT_ACTIVE)"
 	fi
 
 	if [ "$httping" = "1" ]; then
@@ -460,6 +511,7 @@ cfip_probe_curl() {
 
 	while IFS= read -r ip; do
 		[ -z "$ip" ] && continue
+		[ -f "${CFIP_RUN_DIR}/stop_requested" ] && break
 		local resolve_ip="$ip"
 		case "$ip" in
 			*:*) resolve_ip="[$ip]" ;;
@@ -603,6 +655,7 @@ cfip_verify_domain_csv() {
 	cfip_log INFO "Verifying candidates against custom domain: $verify_url (ws_upgrade=$verify_ws, filter_zero=$filter_zero, concurrency=$batch_size)"
 
 	while IFS= read -r line; do
+		[ -f "${CFIP_RUN_DIR}/stop_requested" ] && break
 		line_no=$((line_no + 1))
 		if [ "$line_no" -eq 1 ]; then
 			printf '%s\n' "$line" > "$out_csv"
@@ -1103,7 +1156,7 @@ cfip_run_probe() {
 	direct_nft="$(cfip_uci_get direct_nft_bypass '1')"
 	httping="$(cfip_uci_get httping '0')"
 	colo_mode="$(cfip_uci_get colo_mode 'blacklist')"
-	cfcolo="$(cfip_uci_get cfcolo '')"
+	cfcolo="$(cfip_sanitize_cfcolo "$(cfip_uci_get cfcolo '')")"
 	verify_domain="$(cfip_uci_get verify_domain '')"
 	verify_ws="$(cfip_uci_get verify_ws '1')"
 	auto_expand="$(cfip_uci_get auto_expand_24 '1')"
@@ -1125,6 +1178,7 @@ cfip_run_probe() {
 	local retry_src="${CFIP_RUN_DIR}/retry_src.$$.txt"
 	local debug_out="${CFIP_RUN_DIR}/cfst_dbg.$$.log"
 	local ok=1 used_cfst=0 pass1_dd=0 pass1_domain_verified=0 pass1_domain_rejected=0
+	local pass2_httping="$httping" pass2_cfcolo="$cfcolo"
 
 	if [ "$auto_expand" = "1" ]; then
 		case "$probe_mode" in
@@ -1161,7 +1215,19 @@ cfip_run_probe() {
 	esac
 	rm -f "$pass1_src"
 
+	if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+		rm -f "$retry_src" "$raw_csv" "$debug_out"
+		[ "$direct_connect" = "1" ] && cfip_direct_leave
+		return 1
+	fi
+
 	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ]; then
+		if [ "$httping" = "1" ] || [ -n "$cfcolo" ]; then
+			pass2_httping="0"
+			pass2_cfcolo=""
+			cfip_log INFO "Pass 2: switching to TCPing latency scan (HTTPing/colo already filtered in Pass 1) to protect speed_url quota"
+		fi
+
 		if [ "$has_verify" = "1" ]; then
 			cfip_dedup_by_24 "$raw_csv"
 			cfip_log INFO "Pass 1: running domain/WS pre-filter across $(cfip_count_csv_rows "$raw_csv" 0) unique /24 subnets (ws_upgrade=$verify_ws)"
@@ -1174,7 +1240,7 @@ cfip_run_probe() {
 			fi
 		fi
 
-		if [ "$ok" -eq 0 ]; then
+		if [ "$ok" -eq 0 ] && [ ! -f "${CFIP_RUN_DIR}/stop_requested" ]; then
 			local pass1_cnt
 			pass1_cnt="$(cfip_count_csv_rows "$raw_csv" 0)"
 			if [ "$pass1_cnt" -gt 0 ]; then
@@ -1195,20 +1261,24 @@ cfip_run_probe() {
 					sleep "$pass2_delay"
 				fi
 
-				: > "$debug_out"
-				if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
-					mv "$raw_csv2" "$raw_csv"
-					local p2_tot p2_ok
-					p2_tot="$(cfip_count_csv_rows "$raw_csv" 0)"
-					p2_ok="$(cfip_count_csv_rows "$raw_csv" 1)"
-					cfip_log INFO "Pass 2 CloudflareST finished: total_rows=$p2_tot, speed_ok_rows=$p2_ok"
-					if [ "$p2_ok" -eq 0 ] && [ -s "$debug_out" ]; then
-						local dbg_msg
-						dbg_msg="$(tr '\n' ' ' < "$debug_out" | sed 's/[[:space:]][[:space:]]*/ /g')"
-						cfip_log WARN "cfst debug details: $dbg_msg"
+				if [ ! -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+					: > "$debug_out"
+					if cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$pass2_httping" "$pass2_cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
+						mv "$raw_csv2" "$raw_csv"
+						local p2_tot p2_ok
+						p2_tot="$(cfip_count_csv_rows "$raw_csv" 0)"
+						p2_ok="$(cfip_count_csv_rows "$raw_csv" 1)"
+						cfip_log INFO "Pass 2 CloudflareST finished: total_rows=$p2_tot, speed_ok_rows=$p2_ok"
+						if [ "$p2_ok" -eq 0 ] && [ -s "$debug_out" ]; then
+							local dbg_msg
+							dbg_msg="$(tr '\n' ' ' < "$debug_out" | sed 's/[[:space:]][[:space:]]*/ /g')"
+							cfip_log WARN "cfst debug details: $dbg_msg"
+						fi
+					else
+						cfip_log ERROR "Pass 2 full scan produced 0 valid IPs"
+						ok=1
 					fi
 				else
-					cfip_log ERROR "Pass 2 full scan produced 0 valid IPs"
 					ok=1
 				fi
 				rm -f "$expand_src" "$raw_csv2"
@@ -1219,13 +1289,14 @@ cfip_run_probe() {
 	fi
 
 	# Smart cross-host fallback speed_url retry for failed download slots within -dn budget
-	if [ "$used_cfst" = "1" ] && [ "$auto_switch" = "1" ] && [ "$pass1_domain_rejected" = "0" ]; then
+	if [ "$used_cfst" = "1" ] && [ "$auto_switch" = "1" ] && [ "$pass1_domain_rejected" = "0" ] && [ ! -f "${CFIP_RUN_DIR}/stop_requested" ]; then
 		local tried_urls="$speed_url"
 		local target_dn
 		target_dn="$(cfip_calc_test_dn "$top_n" "$has_verify")"
 		local retry_round=0
 		local url_probes=0
 		while [ "$retry_round" -lt 3 ] && [ "$url_probes" -lt 6 ]; do
+			[ -f "${CFIP_RUN_DIR}/stop_requested" ] && break
 			local need_full_retry=0
 			local deficit=0
 			if [ "$ok" -ne 0 ] || [ ! -s "$raw_csv" ] || [ "$(cfip_count_csv_rows "$raw_csv" 0)" -eq 0 ]; then
@@ -1267,7 +1338,7 @@ cfip_run_probe() {
 			if [ "$need_full_retry" -eq 1 ]; then
 				[ -s "$retry_src" ] || break
 				cfip_log WARN "Speed test failed or hit quota; smart retry (#$retry_round) with alternate provider URL: $alt_url"
-				if cfip_probe_cfst "$retry_src" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
+				if cfip_probe_cfst "$retry_src" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$top_n" "$pass2_httping" "$pass2_cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
 					mv "$retry_csv" "$raw_csv"
 					ok=0
 					cfip_log INFO "Smart fallback scan #$retry_round finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
@@ -1277,7 +1348,7 @@ cfip_run_probe() {
 					local z_lines
 					z_lines="$(wc -l < "$zero_ips" 2>/dev/null || echo 0)"
 					cfip_log WARN "Detected $z_lines failed download slots (deficit=$deficit of target -dn $target_dn); smart re-test (#$retry_round) with alternate provider URL: $alt_url"
-					if cfip_probe_cfst "$zero_ips" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$z_lines" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out" "$z_lines"; then
+					if cfip_probe_cfst "$zero_ips" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$z_lines" "$pass2_httping" "$pass2_cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out" "$z_lines"; then
 						cfip_merge_prefer_nonzero "$raw_csv" "$retry_csv" "$merged_csv"
 						mv "$merged_csv" "$raw_csv"
 						cfip_log INFO "Smart fallback retry #$retry_round merged: speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
@@ -1292,6 +1363,17 @@ cfip_run_probe() {
 		done
 	fi
 	rm -f "$retry_src"
+
+	if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+		rm -f "$raw_csv" "$debug_out"
+		[ "$direct_connect" = "1" ] && cfip_direct_leave
+		return 1
+	fi
+
+	# Post-download colo enforcement when Pass 2 ran in TCPing mode
+	if [ "$ok" -eq 0 ] && [ "$used_cfst" = "1" ] && [ "$pass1_dd" = "1" ] && [ -n "$cfcolo" ]; then
+		cfip_filter_csv_by_colo "$raw_csv" "$cfcolo" "$colo_mode"
+	fi
 
 	if [ "$ok" -eq 0 ] && [ "$filter_zero" = "1" ]; then
 		local nonzero_cnt
