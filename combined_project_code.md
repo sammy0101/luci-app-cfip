@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Thu Dec 10 12:25:21 UTC 2026
+Generated on: Thu Dec 10 12:26:30 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -3542,7 +3542,7 @@ echo "PASS Test 24: Pass 2 skips redundant domain HTTP check after Pass 1 WS/dom
   - **內建 `curl` 備援模式**：無需外部二進制檔即可透過 `curl --resolve --interface` 測試 TLS TTFB、下載速度並解析 `CF-RAY` 機房。
   - **HTTPing 與機房對照表**：支援 `-httping` 與 `-cfcolo` 黑/白名單篩選，輸入框旁附設 **`?`** 互動視窗（含 300+ 個全球機房中英文代碼，支援搜尋、點擊勾選與一鍵排除不支援 AI 地區）。
 - **自訂網域 / WebSocket 403 驗證與 `/24` 深度展開**：
-  - 可填入自己的網域或 WebSocket 端點（例如 `https://your.domain.com/ws`），支援兩階段 `/24` 展開優選（第一輪延遲預篩 + 並發 WebSocket 握手驗證，第二輪冷卻後全量測速與網域複驗），自動剔除邊緣回傳 `403` / `5xx` / 超時的不可用 IP（正確認別 `101 Switching Protocols`）。
+  - 可填入自己的網域或 WebSocket 端點（例如 `https://your.domain.com/ws`），支援兩階段 `/24` 展開優選（第一輪延遲預篩 + 並發 WebSocket 握手驗證，第二輪冷卻後全量測速），自動剔除邊緣回傳 `403` / `5xx` / 超時的不可用 IP（正確認別 `101 Switching Protocols`）。
   - 可選擇自動將通過驗證的新發現黃金 `/24` 網段去重寫入「自訂 IP 源」。
 - **統一 IP 源管理**：
   - 勾選官方段時優先從 `https://www.cloudflare.com/ips-v4` / `ips-v6` 即時拉取最新網段（離線自動降級內建備份）。
