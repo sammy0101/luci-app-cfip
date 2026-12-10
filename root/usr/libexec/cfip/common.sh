@@ -89,7 +89,7 @@ cfip_get_github_proxy() {
 cfip_get_speed_url() {
 	local preset custom
 	preset="$(cfip_uci_get speed_url_preset '')"
-	custom="$(cfip_uci_get speed_url 'https://speed.cloudflare.com/__down?bytes=99999999')"
+	custom="$(cfip_uci_get speed_url 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg')"
 	case "$preset" in
 		""|custom)
 			printf '%s' "$custom"
