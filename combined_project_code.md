@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Thu Dec 10 10:18:02 UTC 2026
+Generated on: Thu Dec 10 10:18:23 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2974,6 +2974,43 @@ if [ "$(cfip_get_speed_url)" != "https://custom.example.com/test.bin" ]; then
 	exit 1
 fi
 echo "PASS Test 19: speed_url preset/custom/legacy resolution"
+
+# Test 20: Zero-speed IP extraction, fallback URL selection, and prefer-nonzero merge
+P_CSV="$TMP_TEST_DIR/primary_z.csv"
+cat > "$P_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.64.78.57,4,4,0.00%,219.55,0.00,N/A
+172.64.78.31,4,4,0.00%,190.00,25.50,SIN
+141.101.90.105,4,4,0.00%,210.00,0.00,N/A
+EOF
+Z_IPS="$TMP_TEST_DIR/z_ips.txt"
+cfip_extract_zero_speed_ips "$P_CSV" "$Z_IPS"
+if [ "$(wc -l < "$Z_IPS" | tr -d ' ')" != "2" ] || grep -q "172.64.78.31" "$Z_IPS"; then
+	echo "FAIL Test 20a: expected exactly 2 zero-speed IPs"
+	cat "$Z_IPS"
+	exit 1
+fi
+
+ALT1="$(cfip_pick_fallback_speed_url "https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg")"
+if [ -z "$ALT1" ] || [ "$ALT1" = "https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg" ]; then
+	echo "FAIL Test 20b: fallback URL should skip already-tried v17 URL"
+	exit 1
+fi
+
+R_CSV="$TMP_TEST_DIR/retry_z.csv"
+cat > "$R_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.64.78.57,4,4,0.00%,221.00,18.40,HEL
+141.101.90.105,4,4,0.00%,212.00,31.20,TPE
+EOF
+M_CSV="$TMP_TEST_DIR/merged_z.csv"
+cfip_merge_prefer_nonzero "$P_CSV" "$R_CSV" "$M_CSV"
+if [ "$(wc -l < "$M_CSV" | tr -d ' ')" != "4" ] || ! grep -q "172.64.78.57,.*18.40,HEL" "$M_CSV" || ! grep -q "172.64.78.31,.*25.50,SIN" "$M_CSV"; then
+	echo "FAIL Test 20c: cfip_merge_prefer_nonzero did not replace 0.00 rows properly"
+	cat "$M_CSV"
+	exit 1
+fi
+echo "PASS Test 20: zero-speed IP extraction, fallback URL rotation, and prefer-nonzero merge"
 
 ````
 
