@@ -934,3 +934,109 @@ if [ "$CURL_CNT" != "1" ] || ! grep -q "skipping redundant domain check" "$CFIP_
 	exit 1
 fi
 echo "PASS Test 24: Pass 2 skips redundant domain HTTP check after Pass 1 WS/domain verification"
+
+# Test 25: cfip_stop_task terminates running task & descendant child processes, cleans lock, and resets state
+cfip_init_dirs
+cfip_write_state 1 "probing" "2026-12-10 12:00:00" 10 "success" "2026-12-10 12:00:01" ""
+sh -c 'sleep 30 & wait' >/dev/null 2>&1 &
+MOCK_RUN_PID=$!
+mkdir -p "$CFIP_LOCK_DIR"
+printf '%s\n' "$MOCK_RUN_PID" > "${CFIP_LOCK_DIR}/pid"
+sleep 0.2 2>/dev/null || sleep 1
+CHILD_PID="$(cfip_collect_descendants "$MOCK_RUN_PID" | head -n 1 || true)"
+cfip_stop_task
+wait "$MOCK_RUN_PID" 2>/dev/null || true
+if kill -0 "$MOCK_RUN_PID" 2>/dev/null || { [ -n "$CHILD_PID" ] && kill -0 "$CHILD_PID" 2>/dev/null; }; then
+	echo "FAIL Test 25a: cfip_stop_task did not terminate parent or child process"
+	exit 1
+fi
+if [ -d "$CFIP_LOCK_DIR" ]; then
+	echo "FAIL Test 25b: lock directory was not cleaned up"
+	exit 1
+fi
+STOP_STATE="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.running')"
+STOP_PHASE="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.phase')"
+if [ "$STOP_STATE" != "false" ] || [ "$STOP_PHASE" != "idle" ]; then
+	echo "FAIL Test 25c: expected running=false and phase=idle after stop, got running=$STOP_STATE phase=$STOP_PHASE"
+	cat "$CFIP_STATE_FILE"
+	exit 1
+fi
+echo "PASS Test 25: cfip_stop_task terminates process tree, releases lock, & resets state"
+
+# Test 26: Worker quota protection (Pass 1 uses /cdn-cgi/trace, Pass 2 omits -httping, & post-download colo filter removes HKG)
+WORKER_CALLS="$TMP_TEST_DIR/worker_calls.log"
+: > "$WORKER_CALLS"
+export WORKER_CALLS
+WORKER_CFST="$TMP_TEST_DIR/bin/worker_cfst"
+cat > "$WORKER_CFST" <<'EOF'
+#!/bin/sh
+out=""
+url=""
+dd="0"
+httping="0"
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+		-url) url="$arg" ;;
+	esac
+	[ "$arg" = "-dd" ] && dd="1"
+	[ "$arg" = "-httping" ] && httping="1"
+	prev="$arg"
+done
+printf '%s|%s|%s\n' "$dd" "$httping" "$url" >> "$WORKER_CALLS"
+if [ "$dd" = "1" ]; then
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.64.78.10,4,4,0.00%,150.00,0.00,NRT
+CSV
+else
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.64.78.101,4,4,0.00%,120.00,45.00,HKG
+172.64.78.102,4,4,0.00%,140.00,30.00,NRT
+CSV
+fi
+EOF
+chmod +x "$WORKER_CFST"
+
+WORKER_URL="https://speed.example.com/cfip-secret"
+cat > "$MOCK_UCI_FILE" <<EOF
+probe_mode=cfst
+cfst_bin=${WORKER_CFST}
+direct_connect=0
+auto_expand_24=1
+pass2_delay=0
+httping=1
+colo_mode=blacklist
+cfcolo=HKG,MFM
+auto_switch_speed_url=0
+speed_url_preset=${WORKER_URL}
+filter_zero_speed=1
+top_n=10
+output_format=ip_only
+EOF
+
+SRC_T26="$TMP_TEST_DIR/src_t26.txt"
+printf '172.64.78.10\n' > "$SRC_T26"
+if ! cfip_run_probe "$SRC_T26" "$TMP_TEST_DIR/t26_out.txt" "$TMP_TEST_DIR/t26_out.json"; then
+	echo "FAIL Test 26: cfip_run_probe failed"
+	cat "$CFIP_LOG_FILE"
+	exit 1
+fi
+P1_CALL="$(sed -n '1p' "$WORKER_CALLS")"
+P2_CALL="$(sed -n '2p' "$WORKER_CALLS")"
+if [ "$P1_CALL" != "1|1|https://www.cloudflare.com/cdn-cgi/trace" ]; then
+	echo "FAIL Test 26a: Pass 1 should use /cdn-cgi/trace with -httping=1, got: $P1_CALL"
+	exit 1
+fi
+if [ "$P2_CALL" != "0|0|${WORKER_URL}" ]; then
+	echo "FAIL Test 26b: Pass 2 should disable -httping (0) when calling Worker URL, got: $P2_CALL"
+	exit 1
+fi
+if grep -q "172.64.78.101" "$TMP_TEST_DIR/t26_out.txt" || ! grep -qxF "172.64.78.102" "$TMP_TEST_DIR/t26_out.txt"; then
+	echo "FAIL Test 26c: post-download colo filter should exclude HKG (172.64.78.101) and keep NRT (172.64.78.102)"
+	cat "$TMP_TEST_DIR/t26_out.txt"
+	exit 1
+fi
+echo "PASS Test 26: Worker quota protection (/cdn-cgi/trace Pass 1, TCPing Pass 2, & post-download colo filter)"
