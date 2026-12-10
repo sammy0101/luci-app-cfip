@@ -308,3 +308,245 @@ if [ "$FINAL_TXT" != "172.64.78.10#NRT(東京):150ms | 38.50 MB/s" ]; then
 	exit 1
 fi
 echo "PASS Test 7: full 3-Pass pipeline verified with dual cooldowns (before Pass 2 & Pass 3)"
+
+# Test 8: Manual GitHub sync force flag & insecure proxy rejection
+T8_FILE="$TMP_TEST_DIR/t8_best.txt"
+printf '1.1.1.1\n' > "$T8_FILE"
+cat > "$MOCK_UCI_FILE" <<'EOF'
+github_enabled=0
+github_repo=owner/repo
+github_branch=main
+github_path=best_ips.txt
+github_token=ghp_testtoken123456
+github_upload_proxy=http://insecure.example.com
+EOF
+if cfip_sync_github "$T8_FILE" 1; then
+	echo "FAIL Test 8: insecure http:// github_upload_proxy should be rejected"
+	exit 1
+fi
+
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+out=""
+method="GET"
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+		-X) method="$arg" ;;
+	esac
+	prev="$arg"
+done
+if [ "$method" = "PUT" ]; then
+	printf '{"commit":{"sha":"abcdef1234567"}}' > "$out"
+	printf '200'
+else
+	printf '{"sha":"oldsha","content":""}' > "$out"
+	printf '200'
+fi
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+cat > "$MOCK_UCI_FILE" <<'EOF'
+github_enabled=0
+github_repo=owner/repo
+github_branch=main
+github_path=best_ips.txt
+github_token=ghp_testtoken123456
+github_upload_proxy=https://secure-proxy.example.com
+skip_unchanged=0
+EOF
+if ! cfip_sync_github "$T8_FILE" 1; then
+	echo "FAIL Test 8: forced manual sync with https:// proxy should succeed even when github_enabled=0"
+	exit 1
+fi
+echo "PASS Test 8: manual GitHub sync force=1 and HTTPS proxy validation"
+
+# Test 9: Pass 2 failure does not trigger fallback; no TCPing downgrade; Pass 3 fallback preserves Pass 2 colo/latency
+T9_CALLS="$TMP_TEST_DIR/t9_calls.log"
+: > "$T9_CALLS"
+export T9_CALLS
+MOCK_T9_CFST="$TMP_TEST_DIR/bin/mock_t9_cfst"
+cat > "$MOCK_T9_CFST" <<'EOF'
+#!/bin/sh
+out=""
+url=""
+src=""
+httping="0"
+colo=""
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-f) src="$arg" ;;
+		-o) out="$arg" ;;
+		-url) url="$arg" ;;
+		-cfcolo) colo="$arg" ;;
+	esac
+	[ "$arg" = "-httping" ] && httping="1"
+	prev="$arg"
+done
+printf '%s|%s|%s\n' "$httping" "$colo" "$url" >> "$T9_CALLS"
+case "$src" in
+	*expand24*)
+		# Simulate Pass 2 returning 0 matches under strict HTTPing/colo
+		printf 'IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區\n' > "$out"
+		exit 1
+		;;
+	*pass1_src*)
+		cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,142.00,0.00,NRT
+CSV
+		;;
+	*)
+		cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,85.00,33.00,N/A
+CSV
+		;;
+esac
+EOF
+chmod +x "$MOCK_T9_CFST"
+
+cat > "$MOCK_UCI_FILE" <<EOF
+probe_mode=cfst
+cfst_bin=${MOCK_T9_CFST}
+direct_connect=0
+auto_expand_24=1
+pass2_delay=0
+httping=1
+colo_mode=whitelist
+cfcolo=NRT
+auto_switch_speed_url=1
+speed_url_preset=https://fail.example.com/200mb.bin
+verify_domain=
+filter_zero_speed=1
+top_n=5
+output_format=ip_comment
+EOF
+SRC_T9="$TMP_TEST_DIR/src_t9.txt"
+printf '172.64.78.0/24\n' > "$SRC_T9"
+if cfip_run_probe "$SRC_T9" "$TMP_TEST_DIR/t9_out.txt" "$TMP_TEST_DIR/t9_out.json"; then
+	echo "FAIL Test 9: Pass 2 failure should trigger circuit breaker without TCPing downgrade or full-CIDR fallback"
+	exit 1
+fi
+T9_COUNT="$(wc -l < "$T9_CALLS" | tr -d ' ')"
+if [ "$T9_COUNT" != "2" ]; then
+	echo "FAIL Test 9: expected exactly 2 cfst invocations (Pass 1 + Pass 2, no TCPing fallback, no smart retry), got $T9_COUNT"
+	cat "$T9_CALLS"
+	exit 1
+fi
+
+# Now verify Pass 3 fallback preserves Pass 2 HTTP latency & colo
+cat > "$MOCK_T9_CFST" <<'EOF'
+#!/bin/sh
+out=""
+url=""
+dd="0"
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+		-url) url="$arg" ;;
+	esac
+	[ "$arg" = "-dd" ] && dd="1"
+	prev="$arg"
+done
+if [ "$url" = "https://speed.cloudflare.com/__down?bytes=0" ]; then
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,142.00,0.00,NRT
+CSV
+elif [ "$dd" = "1" ]; then
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,142.00,0.00,NRT
+CSV
+elif [ "$url" = "https://fail.example.com/200mb.bin" ]; then
+	printf 'IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區\n' > "$out"
+	exit 1
+else
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,75.00,45.20,N/A
+CSV
+fi
+EOF
+chmod +x "$MOCK_T9_CFST"
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+printf '200'
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+if ! cfip_run_probe "$SRC_T9" "$TMP_TEST_DIR/t9_ok.txt" "$TMP_TEST_DIR/t9_ok.json"; then
+	echo "FAIL Test 9b: Pass 3 fallback retry should succeed"
+	exit 1
+fi
+T9_LINE="$(head -n 1 "$TMP_TEST_DIR/t9_ok.txt")"
+if [ "$T9_LINE" != "172.64.78.10#NRT(東京):142ms | 45.20 MB/s" ]; then
+	echo "FAIL Test 9b: expected Pass 2 latency (142ms) & colo (NRT(東京)) preserved after fallback retry, got: $T9_LINE"
+	exit 1
+fi
+echo "PASS Test 9: no TCPing downgrade, Pass 2 failure isolation, and Pass 3 fallback merge"
+
+# Test 10: IPv6 CIDR sampling, wss:// verify_domain, and curl probe port/status handling
+SRC_T10="$TMP_TEST_DIR/src_t10.txt"
+printf '2400:cb00::/32\n104.16.0.0/13\n' > "$SRC_T10"
+SAMP_T10="$TMP_TEST_DIR/samp_t10.txt"
+cfip_sample_candidates_from_sources "$SRC_T10" "$SAMP_T10" 8
+if ! grep -q ':' "$SAMP_T10" || ! grep -q '\.' "$SAMP_T10"; then
+	echo "FAIL Test 10: expected both IPv6 and IPv4 candidates sampled from mixed CIDRs"
+	cat "$SAMP_T10"
+	exit 1
+fi
+
+RESOLVE_LOG="$TMP_TEST_DIR/curl_resolve.log"
+: > "$RESOLVE_LOG"
+export RESOLVE_LOG
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+prev=""
+res=""
+for arg in "$@"; do
+	case "$prev" in --resolve) res="$arg" ;; esac
+	prev="$arg"
+done
+printf '%s\n' "$res" >> "$RESOLVE_LOG"
+case "$res" in
+	*:104.16.0.1) printf '403 0.050 5000000' ;;
+	*) printf '200 0.120 10485760' ;;
+esac
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+CURL_SRC="$TMP_TEST_DIR/curl_src.txt"
+printf '104.16.0.1\n104.16.0.2\n' > "$CURL_SRC"
+CURL_CSV="$TMP_TEST_DIR/curl_raw.csv"
+cfip_probe_curl "$CURL_SRC" "$CURL_CSV" 1 500 0 "https://custom.example.com:8443/test.bin" 5 0 "" "" "blacklist"
+if ! grep -q 'custom.example.com:8443:' "$RESOLVE_LOG"; then
+	echo "FAIL Test 10: cfip_probe_curl should use custom port 8443 in --resolve"
+	exit 1
+fi
+if grep -q '104.16.0.1' "$CURL_CSV" || ! grep -q '104.16.0.2' "$CURL_CSV"; then
+	echo "FAIL Test 10: cfip_probe_curl should reject HTTP 403 (104.16.0.1) and keep HTTP 200 (104.16.0.2)"
+	cat "$CURL_CSV"
+	exit 1
+fi
+
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+for arg in "$@"; do last="$arg"; done
+case "$last" in
+	https://ws.example.com/chat) printf '101' ;;
+	*) printf '000' ;;
+esac
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+VFY_CSV="$TMP_TEST_DIR/vfy.csv"
+cat > "$VFY_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+104.16.0.2,4,4,0.00%,120.00,10.00,SJC
+EOF
+if ! cfip_verify_domain_csv "$VFY_CSV" "wss://ws.example.com/chat" 1 5 0 "" 1 0 0; then
+	echo "FAIL Test 10: wss:// verify_domain should map to https:// and pass HTTP 101"
+	exit 1
+fi
+echo "PASS Test 10: IPv6 CIDR sampling, curl port/status validation, and wss:// verification"

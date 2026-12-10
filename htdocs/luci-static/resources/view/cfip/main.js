@@ -124,7 +124,7 @@ var COLO_GROUPS = [
 			['DUS', '杜塞道夫'], ['TXL', '柏林'], ['HAM', '漢堡'], ['STR', '斯圖加特'],
 			['ZRH', '蘇黎世'], ['GVA', '日內瓦'], ['VIE', '維也納'], ['BTS', '布拉提斯拉瓦'],
 			['PRG', '布拉格'], ['WAW', '華沙'], ['WRO', '弗羅茨瓦夫'], ['BUD', '布達佩斯'],
-			['OTP', '布加勒斯特'], ['SOF', '索菲亞'], ['BEG', '貝爾格萊德'], ['ZAG', '薩格lerb'],
+			['OTP', '布加勒斯特'], ['SOF', '索菲亞'], ['BEG', '貝爾格萊德'], ['ZAG', '薩格勒布'],
 			['LJU', '盧比安納'], ['SKP', '斯科普里'], ['TIA', '地拉那'], ['PRN', '普里斯提納'],
 			['ATH', '雅典'], ['SKG', '塞薩洛尼基'], ['MAD', '馬德里'], ['BCN', '巴塞隆納'],
 			['LIS', '里斯本'], ['MXP', '米蘭'], ['FCO', '羅馬'], ['PMO', '巴勒莫'],
@@ -216,15 +216,35 @@ function setInputValue(inputEl, newVal) {
 	inputEl.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function getCurrentColoMode() {
-	var el = document.getElementById('widget.cbid.cfip.main.colo_mode');
-	if (el && el.value)
-		return el.value;
-	return uci.get('cfip', 'main', 'colo_mode') || 'blacklist';
+function getFormOptionValue(formMap, sectionId, optionName, fallbackVal) {
+	if (formMap && typeof formMap.lookupOption === 'function') {
+		var opts = formMap.lookupOption(optionName, sectionId);
+		if (opts && opts[0] && typeof opts[0].formvalue === 'function') {
+			var fv = opts[0].formvalue(sectionId);
+			if (fv !== undefined && fv !== null && fv !== '')
+				return String(fv);
+		}
+	}
+	var el = document.getElementById('widget.cbid.cfip.' + sectionId + '.' + optionName);
+	if (el) {
+		if (el.value !== undefined && el.value !== '')
+			return String(el.value);
+		var inner = el.querySelector('select, input[type="hidden"], input');
+		if (inner && inner.value !== undefined && inner.value !== '')
+			return String(inner.value);
+	}
+	var saved = uci.get('cfip', sectionId, optionName);
+	if (saved !== undefined && saved !== null && saved !== '')
+		return String(saved);
+	return fallbackVal;
 }
 
-function showColoModal(inputEl) {
-	var mode = getCurrentColoMode();
+function getCurrentColoMode(formMap) {
+	return getFormOptionValue(formMap, 'main', 'colo_mode', 'blacklist');
+}
+
+function showColoModal(inputEl, formMap) {
+	var mode = getCurrentColoMode(formMap);
 	var isBlacklist = (mode === 'blacklist');
 	var badgeEls = [];
 	var groupContainers = [];
@@ -493,9 +513,11 @@ return view.extend({
 
 			renderResultsRows(tbody, r);
 			if (nextLog !== lastLogText) {
+				var wasAtBottom = (logBoxEl.scrollHeight - logBoxEl.scrollTop - logBoxEl.clientHeight) < 40;
 				lastLogText = nextLog;
 				logBoxEl.textContent = nextLog || _('（目前尚無日誌紀錄）');
-				logBoxEl.scrollTop = logBoxEl.scrollHeight;
+				if (wasAtBottom)
+					logBoxEl.scrollTop = logBoxEl.scrollHeight;
 			}
 		}
 
@@ -564,10 +586,21 @@ return view.extend({
 
 		syncRunButtonState();
 
+		var m, s, o;
+
 		var dlBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-positive',
 			'click': ui.createHandlerFn(this, function() {
-				var arch = uci.get('cfip', 'main', 'cfst_arch') || 'amd64';
+				var arch = getFormOptionValue(m, 'main', 'cfst_arch', 'amd64');
+				var curProxyPreset = getFormOptionValue(m, 'main', 'github_proxy_preset', '');
+				var savedProxyPreset = String(uci.get('cfip', 'main', 'github_proxy_preset') || '');
+				var curApiProxy = getFormOptionValue(m, 'main', 'github_api_proxy', '');
+				var savedApiProxy = String(uci.get('cfip', 'main', 'github_api_proxy') || '');
+				var curBin = getFormOptionValue(m, 'main', 'cfst_bin', '/usr/bin/cfst');
+				var savedBin = String(uci.get('cfip', 'main', 'cfst_bin') || '/usr/bin/cfst');
+				if (curProxyPreset !== savedProxyPreset || curApiProxy !== savedApiProxy || curBin !== savedBin) {
+					ui.addNotification(null, E('p', _('提醒：下載反代或路徑變更尚未「儲存並套用」，本次下載仍會使用已儲存的設定。')), 'warning');
+				}
 				ui.addNotification(null, E('p', _('正在下載 CloudflareST (%s)...').format(arch)), 'info');
 				return callDownloadCfst(arch).then(function(res) {
 					if (res && res.ok)
@@ -617,7 +650,6 @@ return view.extend({
 			])
 		]);
 
-		var m, s, o;
 		m = new form.Map('cfip', _('Cloudflare IP 優選與 GitHub 同步'),
 			_('自動收集官方與自訂 IP 源進行延遲/速度篩選，輸出優選清單並定時推送至 GitHub 倉庫。'));
 
@@ -657,7 +689,13 @@ return view.extend({
 		o.value('amd64', 'x86_64 (amd64)');
 		o.value('arm64', 'ARM64 (aarch64)');
 		o.value('armv7', 'ARMv7');
+		o.value('armv6', 'ARMv6');
+		o.value('armv5', 'ARMv5');
 		o.value('386', 'x86 (32-bit)');
+		o.value('mips', 'MIPS (Big-Endian)');
+		o.value('mipsle', 'MIPS (Little-Endian)');
+		o.value('mips64', 'MIPS64 (Big-Endian)');
+		o.value('mips64le', 'MIPS64 (Little-Endian)');
 
 		o = s.taboption('general', form.ListValue, 'github_proxy_preset', _('GitHub 下載反代鏡像（用於下載 CloudflareST）'),
 			_('若路由器直連 github.com 下載二進制檔緩慢或失敗，可選擇鏡像加速（不會用於傳送 PAT Token）。'));
@@ -701,7 +739,7 @@ return view.extend({
 				'title': _('檢視 Cloudflare 全球機房代碼表'),
 				'click': function(ev) {
 					ev.preventDefault();
-					showColoModal(inputEl);
+					showColoModal(inputEl, m);
 				}
 			}, '?');
 			return E('div', { 'style': 'display:flex; align-items:center; flex-wrap:nowrap;' }, [
@@ -723,7 +761,7 @@ return view.extend({
 		o.default = '10';
 
 		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（三輪管線保護配額）'),
-			_('開啟後以三輪管線執行：Pass 1 探針篩選子網並做 WS 預驗 -> Pass 2 走官方 0 流量探針全量精測延遲與機房 (0 Worker 消耗) -> Pass 3 僅抽取 Top 60 IP 進行下載測速 (剛好 60 次請求)。'));
+			_('開啟後以三輪管線執行：Pass 1 探針篩選子網並做 WS 預驗 -> Pass 2 走官方 0 流量探針全量精測延遲與機房 (0 Worker 消耗) -> Pass 3 依輸出數量抽取低延遲 Top 候選 IP 進行下載測速（預設約 25–50 次請求）。'));
 		o.default = '1';
 
 		o = s.taboption('general', form.Value, 'pass2_delay', _('各輪啟動前冷卻延遲 (秒，防限流)'),
@@ -754,6 +792,7 @@ return view.extend({
 		o.default = '250';
 
 		o = s.taboption('general', form.Value, 'min_speed', _('最低下載速度下限 (MB/s，0 表示不限)'));
+		o.datatype = 'ufloat';
 		o.default = '0';
 
 		o = s.taboption('general', form.Flag, 'filter_zero_speed', _('過濾下載失敗（0.00 MB/s / N/A）節點'),

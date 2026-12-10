@@ -41,14 +41,14 @@ cfip_cleanup_run() {
 		fi
 	fi
 	rm -f "${CFIP_RUN_DIR}/stop_requested"
-	cfip_release_lock
+	cfip_release_lock "$$"
 }
 trap cfip_cleanup_run EXIT INT TERM
 
 if [ "$MODE" = "sync_only" ]; then
 	cfip_write_state 1 "syncing" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
 	cfip_log INFO "Starting manual GitHub sync of $OUTPUT_FILE"
-	if cfip_sync_github "$OUTPUT_FILE"; then
+	if cfip_sync_github "$OUTPUT_FILE" 1; then
 		SYNC_RC=0
 		SYNC_STATUS="success"
 		SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
@@ -118,6 +118,7 @@ if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
 fi
 
 NEW_COUNT="$(jsonfilter -i "$TMP_JSON" -e '@.count' 2>/dev/null || echo '0')"
+case "$NEW_COUNT" in ''|*[!0-9]*) NEW_COUNT=0 ;; esac
 if [ "$NEW_COUNT" -le 0 ] || [ ! -s "$TMP_OUT" ]; then
 	cfip_log ERROR "Circuit breaker triggered: invalid output count ($NEW_COUNT)"
 	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "skipped_empty" "$PREV_SYNC_TIME" "Invalid output count"
@@ -139,7 +140,7 @@ SYNC_TIME="$PREV_SYNC_TIME"
 LAST_ERR=""
 
 if [ "$GH_ENABLED" = "1" ]; then
-	cfip_sync_github "$OUTPUT_FILE"
+	cfip_sync_github "$OUTPUT_FILE" 0
 	SYNC_RC=$?
 	if [ "$SYNC_RC" -eq 0 ]; then
 		SYNC_STATUS="success"

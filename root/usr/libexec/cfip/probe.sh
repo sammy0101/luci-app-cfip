@@ -9,7 +9,7 @@ CFIP_SPEED_URL_POOL="https://download.parallels.com/desktop/v17/17.1.1-51537/Par
 https://down2.178965.xyz/download/200MB.zip
 https://cfspeed.520131420.xyz/200mb.bin
 https://speed.cloudflare.com/__down?bytes=99999999
-https://w.7rs.net/speedtest/?bytes=209715200
+https://w.7rs.net/speedtest/200MiB.test
 https://download.parallels.com/desktop/v18/18.0.1-53056/ParallelsDesktop-18.0.1-53056.dmg
 https://download.parallels.com/desktop/v15/15.1.5-47309/ParallelsDesktop-15.1.5-47309.dmg"
 
@@ -304,7 +304,7 @@ cfip_filter_csv_by_colo() {
 			gsub(/\r/, "", $0)
 			c = toupper($7)
 			gsub(/^[[:space:]]+|[[:space:]]+$/, "", c)
-			if (c == "" || c == "N/A" || !(c in bad)) print
+			if (c != "" && c != "N/A" && !(c in bad)) print
 		}' "$csv_file" > "$out_csv"
 	else
 		awk -F',' -v list="$cfcolo" '
@@ -319,7 +319,7 @@ cfip_filter_csv_by_colo() {
 			gsub(/\r/, "", $0)
 			c = toupper($7)
 			gsub(/^[[:space:]]+|[[:space:]]+$/, "", c)
-			if (c == "" || c == "N/A" || (c in allow)) print
+			if (c != "" && c != "N/A" && (c in allow)) print
 		}' "$csv_file" > "$out_csv"
 	fi
 	mv "$out_csv" "$csv_file"
@@ -333,8 +333,13 @@ cfip_sample_candidates_from_sources() {
 	awk -v max_n="$max_samples" '
 	BEGIN {
 		srand()
+		for (i = 0; i < 16; i++) {
+			h = sprintf("%x", i)
+			hexval[h] = i
+			hexval[toupper(h)] = i
+		}
 	}
-	function ip2int(ip,    a, n) {
+	function ip2int(ip,    a, n, i) {
 		n = split(ip, a, ".")
 		if (n != 4) return -1
 		for (i = 1; i <= 4; i++) {
@@ -349,43 +354,122 @@ cfip_sample_candidates_from_sources() {
 		b1 = v % 256
 		return b1 "." b2 "." b3 "." b4
 	}
+	function parse_v6_nibbles(addr, nib,    parts, left, right, nl, nr, missing, i, j, idx, g, pad) {
+		for (i = 1; i <= 32; i++) nib[i] = 0
+		if (index(addr, "::") > 0) {
+			split(addr, parts, "::")
+			nl = (parts[1] != "") ? split(parts[1], left, ":") : 0
+			nr = (parts[2] != "") ? split(parts[2], right, ":") : 0
+			missing = 8 - nl - nr
+			if (missing < 0) return 0
+			idx = 0
+			for (i = 1; i <= nl; i++) g[++idx] = left[i]
+			for (i = 1; i <= missing; i++) g[++idx] = "0"
+			for (i = 1; i <= nr; i++) g[++idx] = right[i]
+		} else {
+			idx = split(addr, g, ":")
+		}
+		if (idx != 8) return 0
+		for (i = 1; i <= 8; i++) {
+			pad = g[i]
+			while (length(pad) < 4) pad = "0" pad
+			if (length(pad) > 4) return 0
+			for (j = 1; j <= 4; j++) {
+				c = substr(pad, j, 1)
+				if (!(c in hexval)) return 0
+				nib[(i - 1) * 4 + j] = hexval[c]
+			}
+		}
+		return 1
+	}
+	function sample_v6_cidr(addr, prefix,    nib, fixed_nibs, rem_bits, step, base_n, i, out, gstr) {
+		if (!parse_v6_nibbles(addr, nib)) return ""
+		if (prefix < 0 || prefix > 128) return ""
+		fixed_nibs = int(prefix / 4)
+		rem_bits = prefix % 4
+		if (rem_bits > 0 && fixed_nibs < 32) {
+			step = 1
+			for (i = 0; i < (4 - rem_bits); i++) step = step * 2
+			base_n = int(nib[fixed_nibs + 1] / step) * step
+			nib[fixed_nibs + 1] = base_n + int(rand() * step)
+			i = fixed_nibs + 2
+		} else {
+			i = fixed_nibs + 1
+		}
+		for (; i <= 32; i++) {
+			nib[i] = int(rand() * 16)
+		}
+		if (prefix < 128 && nib[32] == 0) nib[32] = 1
+		out = ""
+		for (i = 1; i <= 8; i++) {
+			gstr = sprintf("%x%x%x%x", nib[(i-1)*4+1], nib[(i-1)*4+2], nib[(i-1)*4+3], nib[(i-1)*4+4])
+			sub(/^0+/, "", gstr)
+			if (gstr == "") gstr = "0"
+			out = (i == 1) ? gstr : (out ":" gstr)
+		}
+		return out
+	}
 	{
-		line = $0
-		if (index(line, ":") > 0) {
-			if (index(line, "/") == 0 && !(line in seen)) {
-				seen[line] = 1
-				list[++cnt] = line
-			}
-			next
-		}
-		if (index(line, "/") == 0) {
-			if (!(line in seen)) {
-				seen[line] = 1
-				list[++cnt] = line
-			}
-			next
-		}
-		split(line, parts, "/")
-		base = ip2int(parts[1])
-		prefix = parts[2] + 0
-		if (base < 0 || prefix < 8 || prefix > 32) next
-		host_bits = 32 - prefix
-		span = 1
-		for (i = 0; i < host_bits; i++) span = span * 2
-		net_start = int(base / span) * span
-		picks = (span > 16) ? 6 : span
-		for (k = 0; k < picks; k++) {
-			offset = (span > 4) ? (1 + int(rand() * (span - 2))) : k
-			cand = int2ip(net_start + offset)
-			if (!(cand in seen)) {
-				seen[cand] = 1
-				list[++cnt] = cand
-			}
-		}
+		if ($0 != "") entries[++e_cnt] = $0
 	}
 	END {
-		limit = (cnt < max_n) ? cnt : max_n
-		for (i = 1; i <= limit; i++) {
+		if (e_cnt == 0) exit
+		for (e = 1; e <= e_cnt; e++) {
+			line = entries[e]
+			if (index(line, "/") == 0) {
+				e_type[e] = "single"
+				e_left[e] = 1
+			} else if (index(line, ":") > 0) {
+				split(line, parts, "/")
+				e_type[e] = "v6cidr"
+				e_addr[e] = parts[1]
+				e_pref[e] = parts[2] + 0
+				e_left[e] = (e_pref[e] >= 128) ? 1 : 6
+			} else {
+				split(line, parts, "/")
+				base = ip2int(parts[1])
+				prefix = parts[2] + 0
+				if (base < 0 || prefix < 8 || prefix > 32) {
+					e_left[e] = 0
+					continue
+				}
+				host_bits = 32 - prefix
+				span = 1
+				for (i = 0; i < host_bits; i++) span = span * 2
+				e_type[e] = "v4cidr"
+				e_start[e] = int(base / span) * span
+				e_span[e] = span
+				e_left[e] = (span > 16) ? 6 : span
+				e_idx[e] = 0
+			}
+		}
+
+		progress = 1
+		while (cnt < max_n && progress) {
+			progress = 0
+			for (e = 1; e <= e_cnt && cnt < max_n; e++) {
+				if (e_left[e] <= 0) continue
+				progress = 1
+				e_left[e]--
+				cand = ""
+				if (e_type[e] == "single") {
+					cand = entries[e]
+				} else if (e_type[e] == "v4cidr") {
+					span = e_span[e]
+					offset = (span > 4) ? (1 + int(rand() * (span - 2))) : e_idx[e]
+					e_idx[e]++
+					cand = int2ip(e_start[e] + offset)
+				} else if (e_type[e] == "v6cidr") {
+					cand = sample_v6_cidr(e_addr[e], e_pref[e])
+				}
+				if (cand != "" && !(cand in seen)) {
+					seen[cand] = 1
+					list[++cnt] = cand
+				}
+			}
+		}
+
+		for (i = 1; i <= cnt; i++) {
 			print list[i]
 		}
 	}' "$source_file" > "$sample_file"
@@ -540,11 +624,12 @@ cfip_probe_curl() {
 	local sample_file="${raw_csv}.samples.$$"
 	local tmp_unsorted="${raw_csv}.unsorted.$$"
 	local hdr_tmp="${raw_csv}.hdr.$$"
-	local host curl_cmd real_curl
+	local host port curl_cmd real_curl
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
 
 	host="$(cfip_url_host "$speed_url")"
+	port="$(cfip_url_port "$speed_url")"
 	if [ -z "$host" ]; then
 		host="speed.cloudflare.com"
 	fi
@@ -558,7 +643,7 @@ cfip_probe_curl() {
 	cfip_sample_candidates_from_sources "$source_file" "$sample_file" 48
 	: > "$tmp_unsorted"
 
-	cfip_log INFO "Running built-in curl probe against $(wc -l < "$sample_file") candidates (host=$host, colo_mode=$colo_mode, cfcolo=${cfcolo:-all}, direct=$direct_connect, wan=${wan_dev:-auto})"
+	cfip_log INFO "Running built-in curl probe against $(wc -l < "$sample_file") candidates (host=$host, port=$port, colo_mode=$colo_mode, cfcolo=${cfcolo:-all}, direct=$direct_connect, wan=${wan_dev:-auto})"
 
 	while IFS= read -r ip; do
 		[ -z "$ip" ] && continue
@@ -570,7 +655,7 @@ cfip_probe_curl() {
 
 		: > "$hdr_tmp"
 		set -- -sS -D "$hdr_tmp" -o /dev/null --connect-timeout 2 --max-time 5 \
-			--resolve "${host}:443:${resolve_ip}" \
+			--resolve "${host}:${port}:${resolve_ip}" \
 			-w '%{http_code} %{time_starttransfer} %{speed_download}'
 		if [ "$direct_connect" = "1" ]; then
 			set -- "$@" --noproxy '*'
@@ -607,7 +692,7 @@ cfip_probe_curl() {
 		fi
 
 		case "$code" in
-			2*|3*|4*)
+			2*)
 				lat_ms="$(awk -v t="$ttfb_s" 'BEGIN{printf "%.2f", t * 1000}')"
 				speed_mbs="$(awk -v b="$speed_bps" 'BEGIN{printf "%.2f", b / 1048576}')"
 				if awk -v l="$lat_ms" -v tll="$min_latency" -v ml="$max_latency" -v sp="$speed_mbs" -v ms="$min_speed" \
@@ -648,7 +733,7 @@ cfip_probe_curl() {
 	fi
 
 	rm -f "$sample_file" "$tmp_unsorted" "$hdr_tmp" "${CFIP_RUN_DIR}/cfip_curl"
-	[ -s "$raw_csv" ]
+	[ "$(cfip_count_csv_rows "$raw_csv" 0)" -gt 0 ]
 }
 
 cfip_verify_domain_csv() {
@@ -666,6 +751,8 @@ cfip_verify_domain_csv() {
 	[ -z "$verify_url" ] && return 0
 
 	case "$verify_url" in
+		wss://*) verify_url="https://${verify_url#wss://}" ;;
+		ws://*) verify_url="http://${verify_url#ws://}" ;;
 		http://*|https://*) ;;
 		*) verify_url="https://${verify_url}" ;;
 	esac
@@ -1225,10 +1312,12 @@ cfip_run_probe() {
 	fi
 
 	local raw_csv="${CFIP_RUN_DIR}/probe_raw.$$.csv"
+	local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
 	local pass1_src="${CFIP_RUN_DIR}/pass1_src.$$.txt"
 	local retry_src="${CFIP_RUN_DIR}/retry_src.$$.txt"
 	local debug_out="${CFIP_RUN_DIR}/cfst_dbg.$$.log"
 	local ok=1 used_cfst=0 pass1_dd=0 pass1_domain_verified=0 pass1_domain_rejected=0
+	local pass2_failed=0 pass2_merged=0 pass3_dn="$top_n"
 
 	if [ "$auto_expand" = "1" ]; then
 		case "$probe_mode" in
@@ -1245,13 +1334,10 @@ cfip_run_probe() {
 		cfst)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				if ! cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode"; then
-					if [ "$httping" = "1" ] || [ -n "$cfcolo" ]; then
-						cfip_log WARN "Pass 1 HTTPing produced 0 matches (possible WAF/ICMP/colo block); falling back to TCPing scan"
-						cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" 0 "" "$has_verify" "$pass1_dd" "$colo_mode" && ok=0
-					fi
-				else
+				if cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode"; then
 					ok=0
+				else
+					cfip_log ERROR "Pass 1 CloudflareST scan produced 0 matches"
 				fi
 			else
 				cfip_log ERROR "cfst binary not found or not executable: $cfst_bin"
@@ -1264,13 +1350,10 @@ cfip_run_probe() {
 		auto|*)
 			if [ -x "$cfst_bin" ]; then
 				used_cfst=1
-				if ! cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode"; then
-					if [ "$httping" = "1" ] || [ -n "$cfcolo" ]; then
-						cfip_log WARN "Pass 1 HTTPing produced 0 matches (possible WAF/ICMP/colo block); falling back to TCPing scan"
-						cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" 0 "" "$has_verify" "$pass1_dd" "$colo_mode" && ok=0
-					fi
-				else
+				if cfip_probe_cfst "$pass1_src" "$raw_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$top_n" "$httping" "$cfcolo" "$has_verify" "$pass1_dd" "$colo_mode"; then
 					ok=0
+				else
+					cfip_log ERROR "Pass 1 CloudflareST scan produced 0 matches"
 				fi
 			else
 				cfip_log WARN "cfst not found at $cfst_bin, falling back to built-in curl probe"
@@ -1281,7 +1364,7 @@ cfip_run_probe() {
 	rm -f "$pass1_src"
 
 	if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
-		rm -f "$retry_src" "$raw_csv" "$debug_out"
+		rm -f "$retry_src" "$raw_csv" "$raw_csv2" "$debug_out"
 		[ "$direct_connect" = "1" ] && cfip_direct_leave
 		return 1
 	fi
@@ -1305,7 +1388,6 @@ cfip_run_probe() {
 			pass1_cnt="$(cfip_count_csv_rows "$raw_csv" 0)"
 			if [ "$pass1_cnt" -gt 0 ]; then
 				local expand_src="${CFIP_RUN_DIR}/expand24.$$.txt"
-				local raw_csv2="${CFIP_RUN_DIR}/probe_raw2.$$.csv"
 				local pass3_src="${CFIP_RUN_DIR}/pass3_src.$$.txt"
 				local raw_csv3="${CFIP_RUN_DIR}/probe_raw3.$$.csv"
 
@@ -1324,7 +1406,7 @@ cfip_run_probe() {
 				fi
 
 				if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
-					rm -f "$expand_src" "$retry_src" "$raw_csv" "$debug_out"
+					rm -f "$expand_src" "$retry_src" "$raw_csv" "$raw_csv2" "$debug_out"
 					[ "$direct_connect" = "1" ] && cfip_direct_leave
 					return 1
 				fi
@@ -1332,16 +1414,14 @@ cfip_run_probe() {
 				# --- Pass 2: Full /24 depth scan with HTTPing + cfcolo against speed.cloudflare.com/__down?bytes=0 (0 Worker hits!) ---
 				cfip_log INFO "Pass 2: scanning all $exp_total expanded IPs with CloudflareST HTTPing & colo filter via official 0-byte trace (Worker requests = 0)"
 				: > "$debug_out"
-				if ! cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" 0 "$CFIP_HTTPING_PROBE_URL" 0 1 "$cfcolo" 0 1 "$colo_mode" "$debug_out"; then
-					cfip_log WARN "Pass 2 HTTPing returned 0 matches; falling back to TCPing scan for Pass 2"
-					cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" 0 "$CFIP_HTTPING_PROBE_URL" 0 0 "" 0 1 "$colo_mode" "$debug_out" || true
-				fi
+				cfip_probe_cfst "$expand_src" "$raw_csv2" "$cfst_bin" "$threads" "$min_latency" "$max_latency" 0 "$CFIP_HTTPING_PROBE_URL" 0 1 "$cfcolo" 0 1 "$colo_mode" "$debug_out" || true
 
 				local p2_cnt target_dn
 				p2_cnt="$(cfip_count_csv_rows "$raw_csv2" 0)"
 				if [ "$p2_cnt" -gt 0 ]; then
 					target_dn="$(cfip_calc_test_dn "$top_n" "$has_verify")"
 					[ "$p2_cnt" -lt "$target_dn" ] && target_dn="$p2_cnt"
+					pass3_dn="$target_dn"
 
 					cfip_log INFO "Pass 2 finished: $p2_cnt verified IPs passed colo & latency filters. Selecting top $target_dn lowest-latency candidates for Pass 3 download test."
 
@@ -1360,12 +1440,13 @@ cfip_run_probe() {
 							return 1
 						fi
 
-						# --- Pass 3: Dedicated download bandwidth scan against user speed_url on exactly Top 50-60 IPs ---
+						# --- Pass 3: Dedicated download bandwidth scan against user speed_url on Top candidates ---
 						cfip_log INFO "Pass 3: executing targeted download speed test on $(wc -l < "$pass3_src") candidates using $speed_url"
 						: > "$debug_out"
 						if cfip_probe_cfst "$pass3_src" "$raw_csv3" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$speed_url" "$target_dn" 0 "" "$has_verify" 0 "$colo_mode" "$debug_out" "$target_dn"; then
 							# Merge Pass 2 genuine HTTP latency & colo with Pass 3 download speeds
 							cfip_merge_pass2_pass3 "$raw_csv2" "$raw_csv3" "$raw_csv"
+							pass2_merged=1
 							local p3_tot p3_ok
 							p3_tot="$(cfip_count_csv_rows "$raw_csv" 0)"
 							p3_ok="$(cfip_count_csv_rows "$raw_csv" 1)"
@@ -1382,21 +1463,24 @@ cfip_run_probe() {
 						rm -f "$raw_csv3" "$pass3_src"
 					else
 						cfip_log ERROR "Pass 2 produced 0 candidates for Pass 3 download test"
+						pass2_failed=1
 						ok=1
 					fi
 				else
-					cfip_log ERROR "Pass 2 depth scan produced 0 valid IPs matching colo criteria"
+					cfip_log ERROR "Pass 2 depth scan produced 0 valid IPs matching colo/HTTPing criteria"
+					pass2_failed=1
 					ok=1
 				fi
-				rm -f "$expand_src" "$raw_csv2"
+				rm -f "$expand_src"
 			else
+				pass2_failed=1
 				ok=1
 			fi
 		fi
 	fi
 
 	# Smart cross-host fallback speed_url retry for failed download slots within Pass 3 budget
-	if [ "$used_cfst" = "1" ] && [ "$auto_switch" = "1" ] && [ "$pass1_domain_rejected" = "0" ] && [ ! -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+	if [ "$used_cfst" = "1" ] && [ "$auto_switch" = "1" ] && [ "$pass1_domain_rejected" = "0" ] && [ "$pass2_failed" = "0" ] && [ ! -f "${CFIP_RUN_DIR}/stop_requested" ]; then
 		local tried_urls="$speed_url"
 		local target_dn
 		target_dn="$(cfip_calc_test_dn "$top_n" "$has_verify")"
@@ -1445,19 +1529,38 @@ cfip_run_probe() {
 			if [ "$need_full_retry" -eq 1 ]; then
 				[ -s "$retry_src" ] || break
 				cfip_log WARN "Speed test failed or hit quota; smart retry (#$retry_round) with alternate provider URL: $alt_url"
-				if cfip_probe_cfst "$retry_src" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$top_n" 0 "" "$has_verify" 0 "$colo_mode" "$debug_out"; then
-					mv "$retry_csv" "$raw_csv"
-					ok=0
-					cfip_log INFO "Smart fallback scan #$retry_round finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
+				if [ "$pass1_dd" = "1" ] && [ -s "$raw_csv2" ]; then
+					if cfip_probe_cfst "$retry_src" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$pass3_dn" 0 "" "$has_verify" 0 "$colo_mode" "$debug_out" "$pass3_dn"; then
+						cfip_merge_pass2_pass3 "$raw_csv2" "$retry_csv" "$raw_csv"
+						pass2_merged=1
+						ok=0
+						cfip_log INFO "Smart fallback scan #$retry_round finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
+					fi
+				else
+					if cfip_probe_cfst "$retry_src" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$top_n" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
+						mv "$retry_csv" "$raw_csv"
+						ok=0
+						cfip_log INFO "Smart fallback scan #$retry_round finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
+					fi
 				fi
 			else
 				if cfip_extract_zero_speed_ips "$raw_csv" "$zero_ips" "$deficit"; then
 					local z_lines
 					z_lines="$(wc -l < "$zero_ips" 2>/dev/null || echo 0)"
 					cfip_log WARN "Detected $z_lines failed download slots (deficit=$deficit of target -dn $target_dn); smart re-test (#$retry_round) with alternate provider URL: $alt_url"
-					if cfip_probe_cfst "$zero_ips" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$z_lines" 0 "" "$has_verify" 0 "$colo_mode" "$debug_out" "$z_lines"; then
+					local r_httping="$httping" r_colo="$cfcolo"
+					if [ "$pass2_merged" = "1" ]; then
+						r_httping=0
+						r_colo=""
+					fi
+					if cfip_probe_cfst "$zero_ips" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$z_lines" "$r_httping" "$r_colo" "$has_verify" 0 "$colo_mode" "$debug_out" "$z_lines"; then
 						cfip_merge_prefer_nonzero "$raw_csv" "$retry_csv" "$merged_csv"
-						mv "$merged_csv" "$raw_csv"
+						if [ "$pass2_merged" = "1" ] && [ -s "$raw_csv2" ]; then
+							cfip_merge_pass2_pass3 "$raw_csv2" "$merged_csv" "$raw_csv"
+							rm -f "$merged_csv"
+						else
+							mv "$merged_csv" "$raw_csv"
+						fi
 						cfip_log INFO "Smart fallback retry #$retry_round merged: speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
 					fi
 				else
@@ -1469,7 +1572,7 @@ cfip_run_probe() {
 			rm -f "$retry_csv" "$zero_ips" "$merged_csv"
 		done
 	fi
-	rm -f "$retry_src"
+	rm -f "$retry_src" "$raw_csv2"
 
 	if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
 		rm -f "$raw_csv" "$debug_out"
