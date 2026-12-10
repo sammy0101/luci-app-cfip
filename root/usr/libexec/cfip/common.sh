@@ -128,9 +128,22 @@ cfip_detect_wan_dev() {
 }
 
 cfip_cleanup_proxy_chain_hooks() {
-	[ -s "$CFIP_BYPASS_HOOKS_FILE" ] || return 0
 	command -v nft >/dev/null 2>&1 || return 0
-	local fam tbl chn
+	cfip_init_dirs
+	local hooks_src fam tbl chn h
+	hooks_src="${CFIP_BYPASS_HOOKS_FILE}.scan.$$"
+	if [ -s "$CFIP_BYPASS_HOOKS_FILE" ]; then
+		cp "$CFIP_BYPASS_HOOKS_FILE" "$hooks_src"
+	else
+		nft list chains 2>/dev/null | awk '
+		/^table / { fam=$2; tbl=$3; next }
+		/^[[:space:]]*chain / { chn=$2; next }
+		/hook output/ {
+			if (tbl != "fw4" && tbl != "cfip_direct") {
+				print fam " " tbl " " chn
+			}
+		}' > "$hooks_src"
+	fi
 	while read -r fam tbl chn; do
 		[ -z "$fam" ] && continue
 		nft -a list chain "$fam" "$tbl" "$chn" 2>/dev/null | \
@@ -138,8 +151,8 @@ cfip_cleanup_proxy_chain_hooks() {
 			while read -r h; do
 				[ -n "$h" ] && nft delete rule "$fam" "$tbl" "$chn" handle "$h" 2>/dev/null || true
 			done
-	done < "$CFIP_BYPASS_HOOKS_FILE"
-	rm -f "$CFIP_BYPASS_HOOKS_FILE"
+	done < "$hooks_src"
+	rm -f "$hooks_src" "$CFIP_BYPASS_HOOKS_FILE"
 }
 
 cfip_direct_enter() {
@@ -155,6 +168,11 @@ cfip_direct_enter() {
 	fi
 
 	cfip_cleanup_proxy_chain_hooks
+	nft delete table inet cfip_direct 2>/dev/null || true
+	if command -v ip >/dev/null 2>&1; then
+		while ip -4 rule del fwmark 0x6366 lookup main 2>/dev/null; do :; done
+		while ip -6 rule del fwmark 0x6366 lookup main 2>/dev/null; do :; done
+	fi
 
 	local cg_dir="/sys/fs/cgroup/cfip_direct"
 	mkdir -p "$cg_dir" 2>/dev/null || return 0
@@ -193,9 +211,7 @@ EOF
 			done < "$CFIP_BYPASS_HOOKS_FILE"
 
 			if command -v ip >/dev/null 2>&1; then
-				ip -4 rule del fwmark 0x6366 lookup main 2>/dev/null || true
 				ip -4 rule add pref 50 fwmark 0x6366 lookup main 2>/dev/null || true
-				ip -6 rule del fwmark 0x6366 lookup main 2>/dev/null || true
 				ip -6 rule add pref 50 fwmark 0x6366 lookup main 2>/dev/null || true
 			fi
 			CFIP_DIRECT_ACTIVE="cgroupv2_nft"
@@ -218,8 +234,8 @@ cfip_direct_leave() {
 		nft delete table inet cfip_direct 2>/dev/null || true
 	fi
 	if command -v ip >/dev/null 2>&1; then
-		ip -4 rule del fwmark 0x6366 lookup main 2>/dev/null || true
-		ip -6 rule del fwmark 0x6366 lookup main 2>/dev/null || true
+		while ip -4 rule del fwmark 0x6366 lookup main 2>/dev/null; do :; done
+		while ip -6 rule del fwmark 0x6366 lookup main 2>/dev/null; do :; done
 	fi
 	CFIP_DIRECT_ACTIVE="none"
 }
