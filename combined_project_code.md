@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Thu Dec 10 12:26:30 UTC 2026
+Generated on: Thu Dec 10 14:25:58 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2320,6 +2320,7 @@ esac
 			"ubus": {
 				"luci.cfip": [
 					"run_now",
+					"stop_now",
 					"sync_github",
 					"download_cfst",
 					"clear_log"
