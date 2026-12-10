@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Thu Dec 10 14:25:58 UTC 2026
+Generated on: Thu Dec 10 14:26:24 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2199,6 +2199,7 @@ case "$1" in
 			"get_results": {},
 			"get_log": {},
 			"run_now": {},
+			"stop_now": {},
 			"sync_github": {},
 			"download_cfst": { "arch": "str" },
 			"clear_log": {}
@@ -2272,6 +2273,13 @@ case "$1" in
 				json_init
 				json_add_boolean "started" 1
 				json_add_string "message" "Optimization started in background"
+				json_dump
+				;;
+			stop_now)
+				cfip_stop_task
+				json_init
+				json_add_boolean "ok" 1
+				json_add_string "message" "Optimization task stopped"
 				json_dump
 				;;
 			sync_github)
