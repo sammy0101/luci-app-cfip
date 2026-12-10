@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Thu Dec 10 14:26:24 UTC 2026
+Generated on: Thu Dec 10 14:26:46 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -328,6 +328,78 @@ cfip_acquire_lock() {
 
 cfip_release_lock() {
 	rm -rf "$CFIP_LOCK_DIR"
+}
+
+cfip_collect_descendants() {
+	local root_pid="$1"
+	[ -n "$root_pid" ] || return 0
+	cat /proc/[0-9]*/status 2>/dev/null | awk -v root="$root_pid" '
+	BEGIN {
+		target[root] = 1
+	}
+	/^Pid:/ { pid = $2 }
+	/^PPid:/ {
+		ppid = $2
+		if (pid != "" && ppid != "") parent[pid] = ppid
+	}
+	END {
+		changed = 1
+		while (changed) {
+			changed = 0
+			for (p in parent) {
+				if (!(p in target) && (parent[p] in target)) {
+					target[p] = 1
+					changed = 1
+				}
+			}
+		}
+		for (p in target) {
+			if (p != root) print p
+		}
+	}'
+}
+
+cfip_stop_task() {
+	local pid_file="${CFIP_LOCK_DIR}/pid"
+	local run_pid="" desc_pids="" cg_pids="" p
+
+	cfip_init_dirs
+	: > "${CFIP_RUN_DIR}/stop_requested"
+
+	if [ -f "$pid_file" ]; then
+		run_pid="$(cat "$pid_file" 2>/dev/null || true)"
+	fi
+
+	if [ -n "$run_pid" ] && kill -0 "$run_pid" 2>/dev/null; then
+		desc_pids="$(cfip_collect_descendants "$run_pid")"
+		if [ -r /sys/fs/cgroup/cfip_direct/cgroup.procs ]; then
+			cg_pids="$(cat /sys/fs/cgroup/cfip_direct/cgroup.procs 2>/dev/null || true)"
+			desc_pids="${desc_pids} ${cg_pids}"
+		fi
+		for p in $desc_pids; do
+			[ -n "$p" ] && [ "$p" != "$$" ] && kill -TERM "$p" 2>/dev/null || true
+		done
+		kill -TERM "$run_pid" 2>/dev/null || true
+		sleep 1
+		for p in $desc_pids; do
+			[ -n "$p" ] && [ "$p" != "$$" ] && kill -KILL "$p" 2>/dev/null || true
+		done
+		if kill -0 "$run_pid" 2>/dev/null; then
+			kill -KILL "$run_pid" 2>/dev/null || true
+		fi
+	fi
+
+	cfip_direct_leave
+	cfip_release_lock
+	rm -f "${CFIP_RUN_DIR}/stop_requested"
+
+	local prev_run prev_cnt prev_sync prev_sync_ts
+	prev_run="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_run' 2>/dev/null || echo '')"
+	prev_cnt="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_count' 2>/dev/null || echo '0')"
+	prev_sync="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_sync_status' 2>/dev/null || echo 'never')"
+	prev_sync_ts="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_sync_time' 2>/dev/null || echo '')"
+	cfip_write_state 0 "idle" "${prev_run:-}" "${prev_cnt:-0}" "${prev_sync:-never}" "${prev_sync_ts:-}" "Stopped by user"
+	cfip_log WARN "Task stopped manually by user"
 }
 
 ````
