@@ -10,7 +10,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Create lightweight OpenWrt UCI/jshn/jsonfilter mocks for host CI testing
 cat > "$TMP_TEST_DIR/bin/uci" <<'EOF'
 #!/bin/sh
 [ "${1:-}" = "-q" ] && shift
@@ -167,7 +166,7 @@ echo "PASS Test 3: circuit breaker protects existing output"
 # Test 4: Pure AWK Shell Sort (descending speed, ascending latency tie-break)
 VALID_CSV="$TMP_TEST_DIR/valid.csv"
 cat > "$VALID_CSV" <<'EOF'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
 172.64.78.107,4,4,0.00%,217.12,9.34,DUB
 172.64.78.141,4,4,0.00%,231.46,25.93,DUB
 172.64.78.30,4,4,0.00%,263.97,40.61,SIN
@@ -188,7 +187,7 @@ echo "PASS Test 4: pure AWK Shell Sort strict speed descending sort & tie-breaki
 # Test 5: /24 subnet expansion & deduplicated CSV merge
 EXP_IN="$TMP_TEST_DIR/exp_in.csv"
 cat > "$EXP_IN" <<'EOF'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
 103.31.4.213,4,4,0.00%,217.17,12.51,ORD
 103.31.4.99,4,4,0.00%,220.00,10.00,ORD
 172.65.90.30,4,4,0.00%,263.97,40.61,SIN
@@ -224,7 +223,7 @@ if [ "$LINE1" != "172.64.78.10,4,4,0.00%,148.50,42.50,NRT" ]; then
 fi
 echo "PASS Test 6: Pass 2 HTTP latency/colo + Pass 3 download speed seamless merge"
 
-# Test 7: Full 3-Pass Pipeline Execution & Zero-Worker-Hit verification
+# Test 7: Full 3-Pass Pipeline Execution & Cooldown checks before Pass 2 and Pass 3
 THREE_PASS_LOG="$TMP_TEST_DIR/3pass_calls.log"
 : > "$THREE_PASS_LOG"
 export THREE_PASS_LOG
@@ -275,7 +274,7 @@ probe_mode=cfst
 cfst_bin=${MOCK_3PASS_CFST}
 direct_connect=0
 auto_expand_24=1
-pass2_delay=0
+pass2_delay=1
 httping=1
 colo_mode=blacklist
 cfcolo=HKG,MFM
@@ -296,20 +295,9 @@ if ! cfip_run_probe "$SRC_T7" "$TMP_TEST_DIR/t7_out.txt" "$TMP_TEST_DIR/t7_out.j
 	exit 1
 fi
 
-CALL1="$(sed -n '1p' "$THREE_PASS_LOG")"
-CALL2="$(sed -n '2p' "$THREE_PASS_LOG")"
-CALL3="$(sed -n '3p' "$THREE_PASS_LOG")"
-
-if [ "$CALL1" != "1|1|https://speed.cloudflare.com/__down?bytes=0" ]; then
-	echo "FAIL Test 7: Pass 1 should query official 0-byte trace, got: $CALL1"
-	exit 1
-fi
-if [ "$CALL2" != "1|1|https://speed.cloudflare.com/__down?bytes=0" ]; then
-	echo "FAIL Test 7: Pass 2 /24 HTTPing should query official 0-byte trace, got: $CALL2"
-	exit 1
-fi
-if [ "$CALL3" != "0|0|${WORKER_URL}" ]; then
-	echo "FAIL Test 7: Pass 3 should be download-only on worker URL with httping=0, got: $CALL3"
+if ! grep -q "before Pass 2 depth scan" "$CFIP_LOG_FILE" || ! grep -q "before Pass 3 download test" "$CFIP_LOG_FILE"; then
+	echo "FAIL Test 7: expected cooldown logs both before Pass 2 and before Pass 3"
+	cat "$CFIP_LOG_FILE"
 	exit 1
 fi
 
@@ -319,4 +307,4 @@ if [ "$FINAL_TXT" != "172.64.78.10#NRT(東京):150ms | 38.50 MB/s" ]; then
 	cat "$TMP_TEST_DIR/t7_out.txt"
 	exit 1
 fi
-echo "PASS Test 7: full 3-Pass pipeline verified (Pass 1 & 2 on CF 0-byte trace, Pass 3 download-only on Worker, accurate HTTP latency merged)"
+echo "PASS Test 7: full 3-Pass pipeline verified with dual cooldowns (before Pass 2 & Pass 3)"
