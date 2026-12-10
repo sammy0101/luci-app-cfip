@@ -1,5 +1,2169 @@
 # Complete Project Codebase
-Generated on: Thu Dec 10 15:36:44 UTC 2026
+Generated on: Thu Dec 10 15:37:11 UTC 2026
+
+## File: htdocs/luci-static/resources/view/cfip/main.js
+````js
+'use strict';
+'require view';
+'require form';
+'require uci';
+'require rpc';
+'require ui';
+'require poll';
+
+var callGetStatus = rpc.declare({
+	object: 'luci.cfip',
+	method: 'get_status',
+	expect: {}
+});
+
+var callGetResults = rpc.declare({
+	object: 'luci.cfip',
+	method: 'get_results',
+	expect: {}
+});
+
+var callGetLog = rpc.declare({
+	object: 'luci.cfip',
+	method: 'get_log',
+	expect: {}
+});
+
+var callRunNow = rpc.declare({
+	object: 'luci.cfip',
+	method: 'run_now',
+	expect: {}
+});
+
+var callStopNow = rpc.declare({
+	object: 'luci.cfip',
+	method: 'stop_now',
+	expect: {}
+});
+
+var callSyncGithub = rpc.declare({
+	object: 'luci.cfip',
+	method: 'sync_github',
+	expect: {}
+});
+
+var callDownloadCfst = rpc.declare({
+	object: 'luci.cfip',
+	method: 'download_cfst',
+	params: ['arch'],
+	expect: {}
+});
+
+var callClearLog = rpc.declare({
+	object: 'luci.cfip',
+	method: 'clear_log',
+	expect: {}
+});
+
+var AI_UNSUPPORTED_COLOS = [
+	'HKG', 'MFM', 'DME', 'LED', 'MSQ',
+	'PKX', 'SHA', 'CAN', 'SZX', 'FUO', 'FOC', 'HAK', 'SJW', 'TNA', 'TAO',
+	'KHN', 'KWE', 'HGH', 'CZX', 'KMG', 'CGO', 'TYN', 'CSX', 'DLC', 'CKG',
+	'XFN', 'JXG', 'XIY', 'TEN', 'HYN', 'ACX', 'LYA', 'AVA', 'LHW', 'WUH', 'CGD'
+];
+
+var COLO_GROUPS = [
+	{
+		region: '亞太地區（含台灣/日本/韓國/東南亞/南亞/港澳/中國大陸）',
+		items: [
+			['HKG', '香港'], ['MFM', '澳門'], ['TPE', '台北'], ['KHH', '高雄'],
+			['NRT', '東京'], ['KIX', '大阪'], ['FUK', '福岡'], ['OKA', '沖繩'],
+			['ICN', '首爾'], ['SIN', '新加坡'], ['KUL', '吉隆坡'], ['JHB', '新山'],
+			['KCH', '古晉'], ['BKK', '曼谷'], ['CNX', '清邁'], ['URT', '素叻他尼'],
+			['MNL', '馬尼拉'], ['CEB', '宿霧'], ['CRK', '克拉克'], ['CGY', '卡加延德奧羅'],
+			['CGK', '雅加達'], ['DPS', '峇里島'], ['JOG', '日惹'], ['MLG', '瑪琅'],
+			['HAN', '河內'], ['SGN', '胡志明市'], ['DAD', '峴港'], ['PNH', '金邊'],
+			['VTE', '永珍'], ['BWN', '斯里巴加灣'], ['GUM', '關島'], ['ULN', '烏蘭巴托'],
+			['DEL', '新德里'], ['BOM', '孟買'], ['BLR', '班加羅爾'], ['MAA', '清奈'],
+			['HYD', '海得拉巴'], ['CCU', '加爾各答'], ['AMD', '艾哈邁達巴德'], ['PNQ', '浦那'],
+			['COK', '柯枝'], ['CNN', '坎努爾'], ['CJB', '哥印拜陀'], ['IXC', '昌迪加爾'],
+			['JAI', '齋浦爾'], ['LKO', '勒克瑙'], ['PAT', '巴特那'], ['BBI', '布巴內什瓦爾'],
+			['AGR', '阿格拉'], ['KNU', '坎普爾'], ['NAG', '那格浦爾'], ['BDQ', '巴羅達'],
+			['UDR', '烏代浦'], ['AIP', '賈朗達爾'], ['LUH', '盧迪亞納'], ['JRG', '桑巴爾普爾'],
+			['TEZ', '提茲普爾'], ['DAC', '達卡'], ['CGP', '吉大港'], ['CMB', '可倫坡'],
+			['MLE', '馬列'], ['KTM', '加德滿都'], ['PBH', '廷布'], ['ISB', '伊斯蘭馬巴德'],
+			['KHI', '喀拉蚩'], ['LHE', '拉合爾'], ['NQZ', '阿斯塔納'], ['FRU', '比什凱克'],
+			['DYU', '杜尚別'], ['PKX', '北京'], ['SHA', '上海'], ['CAN', '廣州'],
+			['SZX', '深圳'], ['FUO', '佛山'], ['FOC', '福州'], ['HAK', '海口'],
+			['SJW', '衡水'], ['TNA', '濟南'], ['TAO', '青島'], ['KHN', '南昌'],
+			['KWE', '貴陽'], ['HGH', '紹興'], ['CZX', '常州'], ['KMG', '昆明'],
+			['CGO', '鄭州'], ['TYN', '陽泉'], ['CSX', '長沙'], ['DLC', '大連'],
+			['CKG', '重慶'], ['XFN', '襄陽'], ['JXG', '嘉興'], ['XIY', '寶雞'],
+			['TEN', '銅仁'], ['HYN', '台州'], ['ACX', '興義'], ['LYA', '洛陽'],
+			['AVA', '安順'], ['LHW', '蘭州'], ['WUH', '武漢'], ['CGD', '常德']
+		]
+	},
+	{
+		region: '北美洲（美國/加拿大/墨西哥/加勒比）',
+		items: [
+			['SJC', '聖荷西'], ['LAX', '洛杉磯'], ['SFO', '舊金山'], ['SMF', '沙加緬度'],
+			['SAN', '聖地牙哥'], ['SEA', '西雅圖'], ['PDX', '波特蘭'], ['LAS', '拉斯維加斯'],
+			['PHX', '鳳凰城'], ['DEN', '丹佛'], ['SLC', '鹽湖城'], ['ABQ', '阿爾伯克基'],
+			['HNL', '檀香山'], ['ANC', '安克拉治'], ['ORD', '芝加哥'], ['DFW', '達拉斯'],
+			['IAH', '休士頓'], ['AUS', '奧斯汀'], ['SAT', '聖安東尼奧'], ['OKC', '奧克拉荷馬市'],
+			['MCI', '堪薩斯城'], ['STL', '聖路易斯'], ['OMA', '奧馬哈'], ['MSP', '明尼阿波利斯'],
+			['FSD', '蘇福爾斯'], ['MEM', '孟菲斯'], ['BNA', '納許維爾'], ['IAD', '華盛頓'],
+			['EWR', '紐瓦克'], ['JFK', '紐約'], ['BOS', '波士頓'], ['PHL', '費城'],
+			['PIT', '匹茲堡'], ['CLE', '克里夫蘭'], ['CMH', '哥倫布'], ['CVG', '辛辛那提'],
+			['DTW', '底特律'], ['IND', '印第安納波利斯'], ['CLT', '夏洛特'], ['RDU', '羅利達勒姆'],
+			['ATL', '亞特蘭大'], ['MIA', '邁阿密'], ['TPA', '坦帕'], ['JAX', '傑克遜維爾'],
+			['TLH', '塔拉哈西'], ['BGR', '班戈'], ['ORF', '諾福克'], ['RIC', '里奇蒙'],
+			['YYZ', '多倫多'], ['YUL', '蒙特婁'], ['YVR', '溫哥華'], ['YYC', '卡加利'],
+			['YWG', '溫尼伯'], ['YXE', '薩斯卡通'], ['YHZ', '哈利法克斯'], ['MEX', '墨西哥城'],
+			['GDL', '瓜達拉哈拉'], ['QRO', '克雷塔羅'], ['MTY', '蒙特雷'], ['GUA', '瓜地馬拉市'],
+			['SJU', '聖胡安'], ['KIN', '京斯敦'], ['SDQ', '聖多明哥'], ['STI', '聖地牙哥(多)'],
+			['BGI', '布里奇敦']
+		]
+	},
+	{
+		region: '歐洲地區（含西歐/北歐/東歐/俄/白俄）',
+		items: [
+			['LHR', '倫敦'], ['MAN', '曼徹斯特'], ['DUB', '都柏林'], ['AMS', '阿姆斯特丹'],
+			['BRU', '布魯塞爾'], ['LUX', '盧森堡'], ['CDG', '巴黎'], ['LYS', '里昂'],
+			['MRS', '馬賽'], ['BOD', '波爾多'], ['FRA', '法蘭克福'], ['MUC', '慕尼黑'],
+			['DUS', '杜塞道夫'], ['TXL', '柏林'], ['HAM', '漢堡'], ['STR', '斯圖加特'],
+			['ZRH', '蘇黎世'], ['GVA', '日內瓦'], ['VIE', '維也納'], ['BTS', '布拉提斯拉瓦'],
+			['PRG', '布拉格'], ['WAW', '華沙'], ['WRO', '弗羅茨瓦夫'], ['BUD', '布達佩斯'],
+			['OTP', '布加勒斯特'], ['SOF', '索菲亞'], ['BEG', '貝爾格萊德'], ['ZAG', '薩格lerb'],
+			['LJU', '盧比安納'], ['SKP', '斯科普里'], ['TIA', '地拉那'], ['PRN', '普里斯提納'],
+			['ATH', '雅典'], ['SKG', '塞薩洛尼基'], ['MAD', '馬德里'], ['BCN', '巴塞隆納'],
+			['LIS', '里斯本'], ['MXP', '米蘭'], ['FCO', '羅馬'], ['PMO', '巴勒莫'],
+			['MLA', '瓦萊塔'], ['LCA', '尼科西亞'], ['CPH', '哥本哈根'], ['ARN', '斯德哥爾摩'],
+			['GOT', '哥德堡'], ['OSL', '奧斯陸'], ['HEL', '赫爾辛基'], ['KEF', '雷克雅維克'],
+			['TLL', '塔林'], ['RIX', '里加'], ['VNO', '維爾紐斯'], ['KBP', '基輔'],
+			['KIV', '基希涅夫'], ['IST', '伊斯坦堡'], ['ADB', '伊茲密爾'], ['TBS', '第比利斯'],
+			['ALA', '阿拉木圖'], ['AKX', '阿克托貝'], ['DME', '莫斯科'], ['LED', '聖彼得堡'],
+			['MSQ', '明斯克']
+		]
+	},
+	{
+		region: '拉丁美洲與加勒比',
+		items: [
+			['GRU', '聖保羅'], ['GIG', '里約熱內盧'], ['VCP', '坎皮納斯'], ['BSB', '巴西利亞'],
+			['CNF', '貝洛奧里藏特'], ['CWB', '庫里提巴'], ['POA', '阿雷格里港'], ['FLN', '弗洛里亞諾波利斯'],
+			['FOR', '福塔雷薩'], ['REC', '勒西菲'], ['SSA', '薩爾瓦多'], ['BEL', '貝倫'],
+			['MAO', '馬瑙斯'], ['GYN', '戈亞尼亞'], ['VIX', '維多利亞'], ['CGB', '庫亞巴'],
+			['PMW', '帕爾馬斯'], ['UDI', '烏貝蘭迪亞'], ['RAO', '里貝朗普雷圖'], ['SJP', '聖若澤杜里奧普雷圖'],
+			['SJK', '聖若澤杜斯坎普斯'], ['SOD', '索羅卡巴'], ['QWJ', '亞美利加納'], ['ARU', '阿拉薩圖巴'],
+			['CFC', '卡薩多爾'], ['XAP', '沙佩科'], ['JOI', '若因維利'], ['NVT', '廷博'],
+			['JDO', '北茹阿澤魯'], ['CAW', '坎普斯'], ['EZE', '布宜諾斯艾利斯'], ['COR', '哥多華'],
+			['NQN', '內烏肯'], ['SCL', '聖地牙哥(智)'], ['ARI', '阿里卡'], ['ASU', '亞松森'],
+			['BOG', '波哥大'], ['MDE', '麥德林'], ['CLO', '卡利'], ['BAQ', '巴蘭基亞'],
+			['LIM', '利馬'], ['UIO', '基多'], ['GYE', '瓜亞基爾'], ['LPB', '拉巴斯'],
+			['PTY', '巴拿馬城'], ['SJO', '聖荷西(哥)'], ['TGU', '德古西加巴'], ['SAP', '聖佩德羅蘇拉'],
+			['GEO', '喬治敦'], ['PBM', '帕拉馬里博'], ['POS', '西班牙港'], ['GND', '聖喬治']
+		]
+	},
+	{
+		region: '中東地區',
+		items: [
+			['DXB', '杜拜'], ['DOH', '杜哈'], ['BAH', '麥納瑪'], ['KWI', '科威特城'],
+			['MCT', '馬斯喀特'], ['DMM', '達曼'], ['RUH', '利雅德'], ['JED', '吉達'],
+			['AMM', '安曼'], ['BEY', '貝魯特'], ['TLV', '特拉維夫'], ['HFA', '海法'],
+			['ZDM', '拉馬拉'], ['BGW', '巴格達'], ['BSR', '巴斯拉'], ['EBL', '艾比爾'],
+			['ISU', '蘇萊曼尼亞'], ['NJF', '納傑夫'], ['XNH', '納西里耶'], ['GYD', '巴庫'],
+			['LLK', '阿斯塔拉'], ['EVN', '葉里溫']
+		]
+	},
+	{
+		region: '非洲地區',
+		items: [
+			['JNB', '約翰尼斯堡'], ['CPT', '開普敦'], ['DUR', '德班'], ['GBE', '嘉柏隆里'],
+			['WDH', '溫荷克'], ['HRE', '哈拉雷'], ['MPM', '馬布多'], ['LUN', '路沙卡'],
+			['LLW', '里朗威'], ['TNR', '安塔那那利佛'], ['MRU', '路易港'], ['RUN', '聖但尼'],
+			['NBO', '奈洛比'], ['MBA', '蒙巴薩'], ['DAR', '三蘭港'], ['KGL', '吉佳利'],
+			['EBB', '坎帕拉'], ['ADD', '阿迪斯阿貝巴'], ['JIB', '吉布地'], ['CAI', '開羅'],
+			['ALG', '阿爾及爾'], ['ORN', '瓦赫蘭'], ['AAE', '安納巴'], ['CZL', '君士坦丁'],
+			['TUN', '突尼斯'], ['ACC', '阿克拉'], ['LOS', '拉哥斯'], ['DKR', '達卡'],
+			['ABJ', '阿比讓'], ['ASK', '雅穆蘇克羅'], ['OUA', '瓦加杜古'], ['DLA', '杜阿拉'],
+			['FIH', '金夏沙'], ['LAD', '羅安達']
+		]
+	},
+	{
+		region: '大洋洲',
+		items: [
+			['SYD', '雪梨'], ['MEL', '墨爾本'], ['BNE', '布里斯本'], ['PER', '伯斯'],
+			['ADL', '阿德萊德'], ['CBR', '坎培拉'], ['HBA', '荷巴特'], ['AKL', '奧克蘭'],
+			['CHC', '基督城'], ['SUV', '蘇瓦'], ['PPT', '大溪地'], ['NOU', '努美阿']
+		]
+	}
+];
+
+function getAllSupportedAiColos() {
+	var all = [];
+	COLO_GROUPS.forEach(function(grp) {
+		grp.items.forEach(function(pair) {
+			if (AI_UNSUPPORTED_COLOS.indexOf(pair[0]) === -1 && all.indexOf(pair[0]) === -1)
+				all.push(pair[0]);
+		});
+	});
+	return all;
+}
+
+function parseColoList(val) {
+	return String(val || '')
+		.toUpperCase()
+		.split(',')
+		.map(function(s) { return s.replace(/[^A-Z]/g, ''); })
+		.filter(function(s) { return s.length > 0; });
+}
+
+function setInputValue(inputEl, newVal) {
+	if (!inputEl)
+		return;
+	inputEl.value = newVal;
+	inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+	inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function getCurrentColoMode() {
+	var el = document.getElementById('widget.cbid.cfip.main.colo_mode');
+	if (el && el.value)
+		return el.value;
+	return uci.get('cfip', 'main', 'colo_mode') || 'blacklist';
+}
+
+function showColoModal(inputEl) {
+	var mode = getCurrentColoMode();
+	var isBlacklist = (mode === 'blacklist');
+	var badgeEls = [];
+	var groupContainers = [];
+
+	function refreshBadges() {
+		var selected = parseColoList(inputEl ? inputEl.value : '');
+		badgeEls.forEach(function(entry) {
+			var active = selected.indexOf(entry.code) !== -1;
+			entry.btn.style.background = active ? (isBlacklist ? '#c82333' : '#0069d9') : '';
+			entry.btn.style.color = active ? '#fff' : '';
+			entry.btn.style.borderColor = active ? (isBlacklist ? '#bd2130' : '#0062cc') : '#555';
+		});
+	}
+
+	var searchInput = E('input', {
+		'type': 'text',
+		'class': 'cbi-input-text',
+		'style': 'width:100%; box-sizing:border-box; margin-bottom:10px;',
+		'placeholder': _('搜尋機房代碼或城市名稱（例如 NRT、東京、HKG、倫敦）...'),
+		'input': function() {
+			var q = String(searchInput.value || '').trim().toUpperCase();
+			groupContainers.forEach(function(gc) {
+				var visibleCount = 0;
+				gc.items.forEach(function(item) {
+					var match = !q || item.searchKey.indexOf(q) !== -1;
+					item.btn.style.display = match ? '' : 'none';
+					if (match)
+						visibleCount++;
+				});
+				gc.el.style.display = (visibleCount > 0) ? '' : 'none';
+			});
+		}
+	});
+
+	var groupNodes = COLO_GROUPS.map(function(grp) {
+		var itemRefs = [];
+		var btns = grp.items.map(function(pair) {
+			var code = pair[0];
+			var city = pair[1];
+			var label = code + ' ' + city;
+			var btn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button',
+				'style': 'margin:0; padding:5px 10px; font-size:13px; line-height:1.4; border:1px solid #555; transition:none; transform:none; box-shadow:none;',
+				'click': function() {
+					var list = parseColoList(inputEl ? inputEl.value : '');
+					var idx = list.indexOf(code);
+					if (idx === -1)
+						list.push(code);
+					else
+						list.splice(idx, 1);
+					setInputValue(inputEl, list.join(','));
+					refreshBadges();
+				}
+			}, label);
+			badgeEls.push({ code: code, btn: btn });
+			itemRefs.push({ btn: btn, searchKey: label.toUpperCase() });
+			return btn;
+		});
+
+		var grpDiv = E('div', { 'style': 'margin-bottom:14px;' }, [
+			E('h4', { 'style': 'margin:6px 0 8px 0;' }, _(grp.region) + ' (' + grp.items.length + ')'),
+			E('div', { 'style': 'display:flex; flex-wrap:wrap; gap:6px;' }, btns)
+		]);
+		groupContainers.push({ el: grpDiv, items: itemRefs });
+		return grpDiv;
+	});
+
+	refreshBadges();
+
+	var quickBtns = [];
+	if (isBlacklist) {
+		quickBtns.push(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-negative',
+			'click': function() {
+				setInputValue(inputEl, AI_UNSUPPORTED_COLOS.join(','));
+				refreshBadges();
+			}
+		}, _('一鍵排除不支援 AI 地區 (港/澳/中/俄/白)')));
+		quickBtns.push(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-action',
+			'click': function() {
+				setInputValue(inputEl, 'HKG,MFM');
+				refreshBadges();
+			}
+		}, _('僅排除港澳 (HKG,MFM)')));
+	} else {
+		quickBtns.push(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-action',
+			'click': function() {
+				setInputValue(inputEl, 'NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD');
+				refreshBadges();
+			}
+		}, _('填入常用非香港 (日/韓/新/台/美)')));
+		quickBtns.push(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-positive',
+			'click': function() {
+				setInputValue(inputEl, getAllSupportedAiColos().join(','));
+				refreshBadges();
+			}
+		}, _('一鍵勾選全球支援 AI 地區')));
+	}
+	quickBtns.push(E('button', {
+		'type': 'button',
+		'class': 'btn cbi-button cbi-button-reset',
+		'click': function() {
+			setInputValue(inputEl, '');
+			refreshBadges();
+		}
+	}, _('清空全部')));
+
+	ui.showModal(_('Cloudflare 全球機房代碼表 (-cfcolo)'), [
+		E('p', { 'style': 'margin-bottom:8px;' },
+			isBlacklist
+				? _('目前為【黑名單模式】：紅色標記的機房將被排除，其餘全球機房全數收錄（留空代表全部允許）。')
+				: _('目前為【白名單模式】：藍色標記的機房將被保留（留空代表全部允許）。')),
+		searchInput,
+		E('div', { 'style': 'margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap;' }, quickBtns),
+		E('div', {
+			'style': 'max-height:52vh; overflow-y:auto; padding:6px 8px 6px 2px; overscroll-behavior:contain; transform:translateZ(0); backface-visibility:hidden;'
+		}, groupNodes),
+		E('div', { 'class': 'right', 'style': 'margin-top:12px;' }, [
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-positive',
+				'click': ui.hideModal
+			}, _('完成並關閉'))
+		])
+	]);
+}
+
+function formatPhase(phase) {
+	var map = {
+		idle: _('空閒待命'),
+		collecting_sources: _('正在抓取與合併 IP 源...'),
+		probing: _('正在進行延遲與下載測速...'),
+		syncing: _('正在上傳至 GitHub...')
+	};
+	return map[phase] || phase || _('未知');
+}
+
+function formatSyncStatus(st) {
+	var map = {
+		never: _('尚未執行'),
+		success: _('上傳成功'),
+		unchanged: _('內容無變化（已略過）'),
+		failed: _('上傳失敗（請檢視日誌）'),
+		disabled: _('未啟用遠端同步'),
+		skipped_empty: _('已觸發熔斷保護（保留舊清單）')
+	};
+	return map[st] || st || _('未知');
+}
+
+function formatDirectText(st) {
+	if (!st || !st.direct_connect)
+		return _('已關閉（跟隨系統預設路由）');
+	var wan = st.wan_dev ? st.wan_dev : _('自動偵測');
+	return _('已啟用強制直連（WAN: %s + cgroupv2/nft 旁路）').format(wan);
+}
+
+function renderResultsRows(tbody, data) {
+	while (tbody.firstChild)
+		tbody.removeChild(tbody.firstChild);
+
+	var items = (data && Array.isArray(data.items)) ? data.items : [];
+	if (items.length === 0) {
+		tbody.appendChild(E('tr', { 'class': 'tr' }, [
+			E('td', { 'class': 'td center', 'colspan': '6' }, _('尚無優選結果，請點擊上方「立即執行優選並同步」按鈕。'))
+		]));
+		return;
+	}
+
+	items.forEach(function(item) {
+		tbody.appendChild(E('tr', { 'class': 'tr' }, [
+			E('td', { 'class': 'td' }, String(item.rank || '')),
+			E('td', { 'class': 'td' }, E('code', {}, String(item.ip || ''))),
+			E('td', { 'class': 'td' }, String(item.latency_ms || '-') + ' ms'),
+			E('td', { 'class': 'td' }, String(item.loss || '-')),
+			E('td', { 'class': 'td' }, String(item.speed_mbs || '-') + ' MB/s'),
+			E('td', { 'class': 'td' }, String(item.colo || '-'))
+		]));
+	});
+}
+
+return view.extend({
+	load: function() {
+		return Promise.all([
+			uci.load('cfip'),
+			callGetStatus(),
+			callGetResults(),
+			callGetLog()
+		]);
+	},
+
+	render: function(data) {
+		var statusData = data[1] || {};
+		var resultsData = data[2] || {};
+		var logData = data[3] || {};
+
+		var isRunning = !!statusData.running;
+		var isStopping = false;
+		var optimisticUntil = 0;
+
+		var statusStateEl = E('strong', {}, formatPhase(statusData.phase));
+		var engineEl = E('span', {}, statusData.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）'));
+		var directEl = E('span', {}, formatDirectText(statusData));
+		var lastRunEl = E('span', {}, statusData.last_run || _('尚未執行'));
+		var countEl = E('span', {}, String(statusData.last_count || 0));
+		var syncEl = E('span', {}, formatSyncStatus(statusData.last_sync_status) + (statusData.last_sync_time ? (' (' + statusData.last_sync_time + ')') : ''));
+		var errEl = E('span', { 'style': 'color:#c00;' }, statusData.last_error || '');
+
+		var lastLogText = (logData && logData.log) || '';
+		var logBoxEl = E('pre', {
+			'style': 'max-height:320px; overflow:auto; padding:12px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:14px; line-height:1.5; margin:0; white-space:pre-wrap; overflow-wrap:anywhere;'
+		}, lastLogText || _('（目前尚無日誌紀錄）'));
+
+		var tbody = E('tbody', {});
+		renderResultsRows(tbody, resultsData);
+
+		var runBtn, syncBtn;
+
+		function syncRunButtonState() {
+			if (isRunning) {
+				runBtn.textContent = isStopping ? _('正在停止...') : _('停止優選任務');
+				runBtn.className = 'btn cbi-button cbi-button-negative';
+				runBtn.style.backgroundColor = '#c82333';
+				runBtn.style.borderColor = '#bd2130';
+				runBtn.style.color = '#fff';
+				runBtn.disabled = isStopping;
+				if (syncBtn)
+					syncBtn.disabled = true;
+			} else {
+				runBtn.textContent = _('立即執行優選並同步');
+				runBtn.className = 'btn cbi-button cbi-button-apply';
+				runBtn.style.backgroundColor = '';
+				runBtn.style.borderColor = '';
+				runBtn.style.color = '';
+				runBtn.disabled = false;
+				if (syncBtn)
+					syncBtn.disabled = false;
+			}
+		}
+
+		function applyStatusUpdate(st, r, lg) {
+			var nextLog = (lg && lg.log) || '';
+			statusStateEl.textContent = formatPhase(st.phase);
+			engineEl.textContent = st.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）');
+			directEl.textContent = formatDirectText(st);
+			lastRunEl.textContent = st.last_run || _('尚未執行');
+			countEl.textContent = String(st.last_count || 0);
+			syncEl.textContent = formatSyncStatus(st.last_sync_status) + (st.last_sync_time ? (' (' + st.last_sync_time + ')') : '');
+			errEl.textContent = st.last_error || '';
+
+			if (st.running) {
+				isRunning = true;
+				optimisticUntil = 0;
+			} else if (Date.now() >= optimisticUntil) {
+				isRunning = false;
+				isStopping = false;
+			}
+			syncRunButtonState();
+
+			renderResultsRows(tbody, r);
+			if (nextLog !== lastLogText) {
+				lastLogText = nextLog;
+				logBoxEl.textContent = nextLog || _('（目前尚無日誌紀錄）');
+				logBoxEl.scrollTop = logBoxEl.scrollHeight;
+			}
+		}
+
+		runBtn = E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-apply',
+			'click': function(ev) {
+				ev.preventDefault();
+				if (isRunning) {
+					if (isStopping)
+						return;
+					isStopping = true;
+					optimisticUntil = 0;
+					syncRunButtonState();
+					callStopNow().then(function() {
+						ui.addNotification(null, E('p', _('已停止背景優選任務。')), 'info');
+						isRunning = false;
+						isStopping = false;
+						syncRunButtonState();
+						return Promise.all([callGetStatus(), callGetResults(), callGetLog()]).then(function(res) {
+							applyStatusUpdate(res[0] || {}, res[1] || {}, res[2] || {});
+						});
+					}).catch(function(err) {
+						isStopping = false;
+						syncRunButtonState();
+						ui.addNotification(null, E('p', _('停止失敗: ') + String((err && err.message) || err)), 'error');
+					});
+				} else {
+					isRunning = true;
+					isStopping = false;
+					optimisticUntil = Date.now() + 3000;
+					syncRunButtonState();
+					callRunNow().then(function() {
+						ui.addNotification(null, E('p', _('已啟動背景優選任務，可隨時點擊紅色「停止優選任務」按鈕中止。')), 'info');
+					}).catch(function(err) {
+						isRunning = false;
+						optimisticUntil = 0;
+						syncRunButtonState();
+						ui.addNotification(null, E('p', _('啟動失敗: ') + String((err && err.message) || err)), 'error');
+					});
+				}
+			}
+		}, _('立即執行優選並同步'));
+
+		syncBtn = E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-action',
+			'click': function(ev) {
+				ev.preventDefault();
+				if (isRunning)
+					return;
+				isRunning = true;
+				isStopping = false;
+				optimisticUntil = Date.now() + 3000;
+				syncRunButtonState();
+				callSyncGithub().then(function() {
+					ui.addNotification(null, E('p', _('已啟動 GitHub 上傳任務。')), 'info');
+				}).catch(function(err) {
+					isRunning = false;
+					optimisticUntil = 0;
+					syncRunButtonState();
+					ui.addNotification(null, E('p', _('啟動失敗: ') + String((err && err.message) || err)), 'error');
+				});
+			}
+		}, _('僅上傳現有清單至 GitHub'));
+
+		syncRunButtonState();
+
+		var dlBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-positive',
+			'click': ui.createHandlerFn(this, function() {
+				var arch = uci.get('cfip', 'main', 'cfst_arch') || 'amd64';
+				ui.addNotification(null, E('p', _('正在下載 CloudflareST (%s)...').format(arch)), 'info');
+				return callDownloadCfst(arch).then(function(res) {
+					if (res && res.ok)
+						ui.addNotification(null, E('p', String(res.message)), 'info');
+					else
+						ui.addNotification(null, E('p', String((res && res.message) || _('下載失敗'))), 'error');
+				});
+			})
+		}, _('下載 / 更新 CloudflareST'));
+
+		var clearLogBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-reset',
+			'click': ui.createHandlerFn(this, function() {
+				return callClearLog().then(function() {
+					lastLogText = '';
+					logBoxEl.textContent = _('（日誌已清空）');
+				});
+			})
+		}, _('清空日誌'));
+
+		var statusSection = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('即時運行狀態')),
+			E('div', { 'class': 'table' }, [
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left', 'style': 'width:25%' }, _('目前階段')),
+					E('div', { 'class': 'td left' }, statusStateEl)
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('測速引擎狀態')),
+					E('div', { 'class': 'td left' }, engineEl)
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('直連防代理繞過')),
+					E('div', { 'class': 'td left' }, directEl)
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('上次優選時間 / 數量')),
+					E('div', { 'class': 'td left' }, [ lastRunEl, ' / ', countEl, ' IPs' ])
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('GitHub 同步狀態')),
+					E('div', { 'class': 'td left' }, [ syncEl, ' ', errEl ])
+				])
+			]),
+			E('div', { 'style': 'margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;' }, [
+				runBtn, syncBtn, dlBtn
+			])
+		]);
+
+		var m, s, o;
+		m = new form.Map('cfip', _('Cloudflare IP 優選與 GitHub 同步'),
+			_('自動收集官方與自訂 IP 源進行延遲/速度篩選，輸出優選清單並定時推送至 GitHub 倉庫。'));
+
+		s = m.section(form.NamedSection, 'main', 'cfip', _('參數設定'));
+		s.anonymous = true;
+		s.addremove = false;
+
+		s.tab('general', _('基礎與測速設定'));
+		s.tab('sources', _('IP 源管理'));
+		s.tab('schedule', _('定時任務'));
+		s.tab('github', _('GitHub 自動上傳'));
+
+		o = s.taboption('general', form.Flag, 'enabled', _('啟用優選插件'));
+		o.rmempty = false;
+
+		o = s.taboption('general', form.Flag, 'direct_connect', _('強制直連測速（繞過本機代理插件）'),
+			_('強烈建議開啟：清除代理環境變數、綁定 WAN 實體出口，避免經由 OpenClash / Passwall / HomeProxy 測速導致失真。'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.taboption('general', form.Flag, 'direct_nft_bypass', _('啟用 cgroupv2 + nftables 代理鏈旁路'),
+			_('僅對測速進程生效（不影響 LAN 設備），自動對代理插件 output 鏈插入臨時 return 並繞過 TUN。'));
+		o.depends('direct_connect', '1');
+		o.default = '1';
+
+		o = s.taboption('general', form.Value, 'direct_iface', _('指定直連 WAN 介面名稱（留空自動偵測）'),
+			_('預設留空會自動取得 network.interface.wan 實體介面（如 pppoe-wan、eth1）。'));
+		o.depends('direct_connect', '1');
+		o.placeholder = 'auto';
+
+		o = s.taboption('general', form.ListValue, 'probe_mode', _('測速引擎模式'));
+		o.value('auto', _('自動（優先 CloudflareST，無二進制則自動用 curl）'));
+		o.value('cfst', _('強制使用 CloudflareST'));
+		o.value('curl', _('僅使用內建輕量 curl'));
+
+		o = s.taboption('general', form.ListValue, 'cfst_arch', _('CloudflareST 目標架構'));
+		o.value('amd64', 'x86_64 (amd64)');
+		o.value('arm64', 'ARM64 (aarch64)');
+		o.value('armv7', 'ARMv7');
+		o.value('386', 'x86 (32-bit)');
+
+		o = s.taboption('general', form.ListValue, 'github_proxy_preset', _('GitHub 下載反代鏡像（用於下載 CloudflareST）'),
+			_('若路由器直連 github.com 下載二進制檔緩慢或失敗，可選擇鏡像加速（不會用於傳送 PAT Token）。'));
+		o.value('', _('不使用反代（直連 / 走路由器預設網路）'));
+		o.value('https://ghfast.top', 'ghfast.top（韓國首爾節點）');
+		o.value('https://gh-proxy.org', 'gh-proxy.org（gh-proxy 官方新網域）');
+		o.value('https://gh-proxy.com', 'gh-proxy.com（高穩定公益鏡像）');
+		o.value('https://ghproxy.net', 'ghproxy.net（高可用公益鏡像）');
+		o.value('https://cdn.gh-proxy.com', 'cdn.gh-proxy.com（CDN 加速節點）');
+		o.value('https://ghfile.geekertao.top', 'ghfile.geekertao.top（通用加速鏡像）');
+		o.value('custom', _('自定義反代地址'));
+
+		o = s.taboption('general', form.Value, 'github_api_proxy', _('自定義 GitHub 下載反代地址'));
+		o.depends('github_proxy_preset', 'custom');
+		o.placeholder = 'https://your-gh-proxy.example.com';
+
+		o = s.taboption('general', form.Value, 'cfst_bin', _('CloudflareST 執行檔路徑'));
+		o.default = '/usr/bin/cfst';
+
+		o = s.taboption('general', form.Flag, 'httping', _('啟用 HTTPing 延遲測速（支援機房黑/白名單過濾）'),
+			_('開啟後改用 HTTP 協定測速。若搭配自建免費 Cloudflare Worker，請保持開啟「自動展開 /24」以讓前兩輪走官方 0 流量探針，避免消耗超過 10 萬次/日額度。'));
+		o.default = '0';
+
+		o = s.taboption('general', form.ListValue, 'colo_mode', _('機房過濾模式'));
+		o.depends('httping', '1');
+		o.value('blacklist', _('黑名單模式（排除下方填入的機房，其餘全球機房全部允許）'));
+		o.value('whitelist', _('白名單模式（僅保留下方填入的機房）'));
+		o.default = 'blacklist';
+
+		o = s.taboption('general', form.Value, 'cfcolo', _('機房代碼列表 (-cfcolo，留空不限地區)'),
+			_('點擊右側「?」按鈕可開啟全球 300+ 機房表並一鍵排除不支援 AI 的地區；多個代碼以英文逗號分隔。'));
+		o.depends('httping', '1');
+		o.placeholder = 'HKG,MFM,DME,LED,MSQ';
+		o.renderWidget = function(section_id, option_index, cfgvalue) {
+			var widget = form.Value.prototype.renderWidget.apply(this, [section_id, option_index, cfgvalue]);
+			var inputEl = (widget.tagName === 'INPUT') ? widget : (widget.querySelector('input') || widget);
+			var helpBtn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-neutral',
+				'style': 'margin-left:6px; min-width:30px; font-weight:bold;',
+				'title': _('檢視 Cloudflare 全球機房代碼表'),
+				'click': function(ev) {
+					ev.preventDefault();
+					showColoModal(inputEl);
+				}
+			}, '?');
+			return E('div', { 'style': 'display:flex; align-items:center; flex-wrap:nowrap;' }, [
+				widget,
+				helpBtn
+			]);
+		};
+
+		o = s.taboption('general', form.Value, 'verify_domain', _('自訂驗證網域 / URL（過濾 403 不可用 IP）'),
+			_('填入你自己的網域或 WebSocket 端點（如 https://your.domain.com/ws）。測速後會以真實 TLS SNI 實測，自動剔除回傳 403 的 IP。'));
+		o.placeholder = 'https://your.domain.com/ws';
+
+		o = s.taboption('general', form.Flag, 'verify_ws', _('驗證時模擬 WebSocket Upgrade 握手'),
+			_('若同時開啟「自動展開 /24」，第一輪已同步完成網域連通性與 WebSocket 驗證，後續輪次將直接略過重複的網域檢查以大幅提速。'));
+		o.default = '1';
+
+		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
+		o.datatype = 'range(1,200)';
+		o.default = '10';
+
+		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（三輪管線保護配額）'),
+			_('開啟後以三輪管線執行：Pass 1 探針篩選子網並做 WS 預驗 -> Pass 2 走官方 0 流量探針全量精測延遲與機房 (0 Worker 消耗) -> Pass 3 僅抽取 Top 60 IP 進行下載測速 (剛好 60 次請求)。'));
+		o.default = '1';
+
+		o = s.taboption('general', form.Value, 'pass2_delay', _('各輪啟動前冷卻延遲 (秒，防限流)'),
+			_('在進入第 2 輪全量精篩與第 3 輪下載測速前各暫停指定秒數，建議設為 10–20 秒避免短時高頻限流（0 表示不延遲）。'));
+		o.depends('auto_expand_24', '1');
+		o.datatype = 'range(0,300)';
+		o.default = '15';
+
+		o = s.taboption('general', form.Flag, 'auto_save_24', _('自動將新發現的黃金 /24 網段加入「自訂 IP 源」'),
+			_('開啟後每次掃描若有新的 /24 網段通過所有驗證，會自動去重並全部新增至「IP 源管理 → 自訂 IP 源」。'));
+		o.default = '0';
+
+		o = s.taboption('general', form.ListValue, 'output_format', _('本地與上傳清單格式'));
+		o.value('ip_only', _('純 IP（每行一個）'));
+		o.value('ip_comment', _('IP#節點(城市):延遲 | 速度（如 104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s）'));
+		o.value('csv', _('完整 CSV（含排名/延遲/丟包/速度）'));
+
+		o = s.taboption('general', form.Value, 'output_file', _('本地輸出檔案路徑'));
+		o.default = '/etc/cfip/best_ips.txt';
+
+		o = s.taboption('general', form.Value, 'min_latency', _('最小平均延遲下限 (ms，過濾本機代理迴環)'),
+			_('設為 1 可自動過濾小於 1 ms 的本機代理迴環假延遲；設為 0 則不限制。'));
+		o.datatype = 'uinteger';
+		o.default = '1';
+
+		o = s.taboption('general', form.Value, 'max_latency', _('最大平均延遲上限 (ms)'));
+		o.datatype = 'uinteger';
+		o.default = '250';
+
+		o = s.taboption('general', form.Value, 'min_speed', _('最低下載速度下限 (MB/s，0 表示不限)'));
+		o.default = '0';
+
+		o = s.taboption('general', form.Flag, 'filter_zero_speed', _('過濾下載失敗（0.00 MB/s / N/A）節點'),
+			_('開啟後只要有有效下載測速結果，會自動排除下載速度為 0.00 MB/s 的失敗 IP。'));
+		o.default = '1';
+
+		o = s.taboption('general', form.Value, 'threads', _('延遲測速並發線程數'));
+		o.datatype = 'range(1,1000)';
+		o.default = '200';
+
+		o = s.taboption('general', form.ListValue, 'speed_url_preset', _('下載測速 URL 來源（須為 Cloudflare CDN）'),
+			_('僅可使用套用 Cloudflare CDN 的網址（Steam / Microsoft / Apple 不走 Cloudflare CDN 會回 403）。推薦 Parallels 或社群 200MB 源。'));
+		o.value('https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg', _('Parallels v17 官方 DMG (Cloudflare CDN 300MB・推薦)'));
+		o.value('https://download.parallels.com/desktop/v18/18.0.1-53056/ParallelsDesktop-18.0.1-53056.dmg', _('Parallels v18 官方 DMG (Cloudflare CDN ~300MB+)'));
+		o.value('https://download.parallels.com/desktop/v15/15.1.5-47309/ParallelsDesktop-15.1.5-47309.dmg', _('Parallels v15 官方 DMG (Cloudflare CDN 200MB)'));
+		o.value('https://w.7rs.net/speedtest/200MiB.test', _('CloudflareST 官方收錄 Workers 測速 (w.7rs.net 200MiB)'));
+		o.value('https://down2.178965.xyz/download/200MB.zip', _('CloudflareST 官方收錄 CDN 測速 (down2.178965.xyz 200MB)'));
+		o.value('https://cfspeed.520131420.xyz/200mb.bin', _('CloudflareST 官方收錄 CDN 測速 (cfspeed 200MB)'));
+		o.value('https://speed.cloudflare.com/__down?bytes=99999999', _('Cloudflare 官方測速 (95MB，有每日總流量配額限制)'));
+		o.value('custom', _('自定義測速 URL'));
+		o.default = 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg';
+
+		o = s.taboption('general', form.Value, 'speed_url', _('自定義下載測速 URL'));
+		o.depends('speed_url_preset', 'custom');
+		o.default = 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg';
+
+		o = s.taboption('general', form.Flag, 'auto_switch_speed_url', _('出現 0 MB/s 或配額滿時智慧換源重測'),
+			_('建議開啟：偵測到 0.00 MB/s 或 429/403 配額限制時，自動跳過同主機網址並優先切換至不同來源（先預檢可用性再針對失敗 IP 重測，最多輪替 3 個跨源備援）。'));
+		o.default = '1';
+
+		o = s.taboption('sources', form.Flag, 'include_cf_v4', _('包含 Cloudflare 官方即時 IPv4 段'),
+			_('優先從官方 https://www.cloudflare.com/ips-v4 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
+		o.default = '1';
+
+		o = s.taboption('sources', form.Flag, 'include_cf_v6', _('包含 Cloudflare 官方即時 IPv6 段'),
+			_('優先從官方 https://www.cloudflare.com/ips-v6 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
+		o.default = '0';
+
+		o = s.taboption('sources', form.TextValue, 'custom_ips', _('自訂 IP 源（自動識別 IP / CIDR / 訂閱 URL）'),
+			_('每行輸入一筆，可自由混用 IP（1.1.1.1 / 1.1.1.1:443#備註）、CIDR 網段或遠端訂閱網址（https://...），支援以 # 開頭的註解。'));
+		o.rows = 10;
+		o.placeholder = '104.16.0.0/13\n1.1.1.1\nhttps://example.com/cf_ips.txt';
+
+		o = s.taboption('schedule', form.Flag, 'cron_enabled', _('啟用定時自動優選'));
+		o.rmempty = false;
+
+		o = s.taboption('schedule', form.ListValue, 'cron_preset', _('執行週期'));
+		o.value('*/30 * * * *', _('每 30 分鐘一次'));
+		o.value('0 * * * *', _('每 1 小時一次'));
+		o.value('0 */3 * * *', _('每 3 小時一次'));
+		o.value('0 */6 * * *', _('每 6 小時一次'));
+		o.value('0 */12 * * *', _('每 12 小時一次'));
+		o.value('0 4 * * *', _('每天凌晨 04:00'));
+		o.value('custom', _('自訂 Cron 表達式'));
+
+		o = s.taboption('schedule', form.Value, 'cron_expr', _('自訂 Cron 表達式'));
+		o.depends('cron_preset', 'custom');
+		o.placeholder = '0 */4 * * *';
+
+		o = s.taboption('github', form.Flag, 'github_enabled', _('優選後自動上傳至 GitHub'));
+		o.rmempty = false;
+
+		o = s.taboption('github', form.Value, 'github_repo', _('目標倉庫 (owner/repo)'));
+		o.placeholder = 'yourname/cf-best-ips';
+
+		o = s.taboption('github', form.Value, 'github_branch', _('目標分支 (Branch)'));
+		o.default = 'main';
+
+		o = s.taboption('github', form.Value, 'github_path', _('倉庫內目標檔案路徑'));
+		o.default = 'best_ips.txt';
+
+		o = s.taboption('github', form.Value, 'github_token', _('GitHub Fine-grained PAT Token'),
+			_('需具備目標倉庫 Contents Read & Write 權限；儲存在 /etc/config/cfip (0600)。'));
+		o.password = true;
+
+		o = s.taboption('github', form.Value, 'commit_message', _('Git Commit 訊息'));
+		o.default = 'chore(cfip): update best Cloudflare IPs';
+
+		o = s.taboption('github', form.Value, 'github_upload_proxy', _('自建 GitHub API 反代地址 (可選)'),
+			_('僅建議填寫自建的 api.github.com 反代（如 Cloudflare Workers）。切勿將 PAT Token 傳送給第三方公開下載站。'));
+		o.placeholder = 'https://your-api-proxy.example.com';
+
+		o = s.taboption('github', form.Flag, 'skip_unchanged', _('內容無變化時略過提交'));
+		o.default = '1';
+
+		var resultsSection = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('最新優選 IP 清單（依下載速度由高到低排序）')),
+			E('table', { 'class': 'table' }, [
+				E('thead', {}, [
+					E('tr', { 'class': 'tr table-titles' }, [
+						E('th', { 'class': 'th' }, _('排名')),
+						E('th', { 'class': 'th' }, _('IP 位址')),
+						E('th', { 'class': 'th' }, _('平均延遲')),
+						E('th', { 'class': 'th' }, _('丟包率')),
+						E('th', { 'class': 'th' }, _('下載速度')),
+						E('th', { 'class': 'th' }, _('節點 / 來源'))
+					])
+				]),
+				tbody
+			])
+		]);
+
+		var logSection = E('div', { 'class': 'cbi-section' }, [
+			E('div', { 'style': 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;' }, [
+				E('h3', { 'style': 'margin:0;' }, _('運行日誌（超過 5MB 自動清除 / 機密 Token 已遮罩）')),
+				clearLogBtn
+			]),
+			logBoxEl
+		]);
+
+		poll.add(function() {
+			return Promise.all([
+				callGetStatus(),
+				callGetResults(),
+				callGetLog()
+			]).then(function(res) {
+				applyStatusUpdate(res[0] || {}, res[1] || {}, res[2] || {});
+			});
+		}, 3);
+
+		return m.render().then(function(formEl) {
+			var container = E('div', { 'class': 'cbi-map' }, [
+				statusSection,
+				formEl,
+				resultsSection,
+				logSection
+			]);
+			window.requestAnimationFrame(function() {
+				logBoxEl.scrollTop = logBoxEl.scrollHeight;
+			});
+			return container;
+		});
+	}
+});
+
+````
+
+## File: tests/test_cfip.sh
+````sh
+#!/bin/sh
+set -eu
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP_TEST_DIR="/tmp/cfip_test.$$"
+mkdir -p "$TMP_TEST_DIR/bin" "$TMP_TEST_DIR/run" "$TMP_TEST_DIR/etc"
+
+cleanup() {
+	rm -rf "$TMP_TEST_DIR"
+}
+trap cleanup EXIT INT TERM
+
+# Create lightweight OpenWrt UCI/jshn/jsonfilter mocks for host CI testing
+cat > "$TMP_TEST_DIR/bin/uci" <<'EOF'
+#!/bin/sh
+[ "${1:-}" = "-q" ] && shift
+cmd="${1:-}"; shift || true
+arg="${1:-}"; shift || true
+if [ "$cmd" = "get" ] && [ -f "${MOCK_UCI_FILE:-}" ]; then
+	key="${arg#cfip.main.}"
+	awk -F'=' -v k="$key" '$1 == k {
+		v = substr($0, length(k) + 2)
+		gsub(/\\n/, "\n", v)
+		print v
+	}' "$MOCK_UCI_FILE"
+elif [ "$cmd" = "set" ] && [ -n "${MOCK_UCI_FILE:-}" ]; then
+	key="${arg%%=*}"
+	val="${arg#*=}"
+	key="${key#cfip.main.}"
+	esc="$(printf '%s' "$val" | awk '{ gsub(/\r/,""); printf "%s%s", (NR>1?"\\n":""), $0 }')"
+	tmp="${MOCK_UCI_FILE}.tmp.$$"
+	touch "$MOCK_UCI_FILE"
+	awk -F'=' -v k="$key" '$1 != k' "$MOCK_UCI_FILE" > "$tmp"
+	printf '%s=%s\n' "$key" "$esc" >> "$tmp"
+	mv "$tmp" "$MOCK_UCI_FILE"
+elif [ "$cmd" = "commit" ]; then
+	exit 0
+fi
+EOF
+chmod +x "$TMP_TEST_DIR/bin/uci"
+
+cat > "$TMP_TEST_DIR/bin/jsonfilter" <<'EOF'
+#!/bin/sh
+file=""
+expr=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-i) file="$2"; shift 2 ;;
+		-e) expr="$2"; shift 2 ;;
+		*) shift ;;
+	esac
+done
+node -e '
+const fs = require("fs");
+const raw = process.argv[1] ? fs.readFileSync(process.argv[1], "utf8") : fs.readFileSync(0, "utf8");
+const obj = JSON.parse(raw);
+const path = process.argv[2].replace(/^@\./, "").split(".");
+let cur = obj;
+for (const p of path) { if (cur && p in cur) cur = cur[p]; else process.exit(1); }
+if (typeof cur === "object") console.log(JSON.stringify(cur));
+else console.log(String(cur));
+' "$file" "$expr"
+EOF
+chmod +x "$TMP_TEST_DIR/bin/jsonfilter"
+
+mkdir -p "$TMP_TEST_DIR/libubox"
+cat > "$TMP_TEST_DIR/libubox/jshn.sh" <<'EOF'
+_JSHN_FILE=""
+json_init() {
+	_JSHN_FILE="/tmp/jshn_mock.$$.js"
+	echo "const root = {}; const stack = [root];" > "$_JSHN_FILE"
+}
+json_add_string() {
+	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+JSON.stringify(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"
+}
+json_add_int() {
+	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+Number(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"
+}
+json_add_boolean() {
+	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+(process.argv[2]==="1"?"true":"false")+";")' "$1" "$2" >> "$_JSHN_FILE"
+}
+json_add_array() {
+	node -e 'console.log("{ const a=[]; stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]=a; stack.push(a); }")' "$1" >> "$_JSHN_FILE"
+}
+json_close_array() {
+	echo "stack.pop();" >> "$_JSHN_FILE"
+}
+json_add_object() {
+	node -e 'console.log("{ const o={}; if(Array.isArray(stack[stack.length-1])) stack[stack.length-1].push(o); else stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]=o; stack.push(o); }")' "$1" >> "$_JSHN_FILE"
+}
+json_close_object() {
+	echo "stack.pop();" >> "$_JSHN_FILE"
+}
+json_dump() {
+	echo "console.log(JSON.stringify(root));" >> "$_JSHN_FILE"
+	node "$_JSHN_FILE"
+	rm -f "$_JSHN_FILE"
+}
+EOF
+
+export PATH="$TMP_TEST_DIR/bin:$PATH"
+export CFIP_RUN_DIR="$TMP_TEST_DIR/run"
+export CFIP_LOG_FILE="$TMP_TEST_DIR/cfip.log"
+export CFIP_LOCK_DIR="$TMP_TEST_DIR/cfip.lock"
+export MOCK_UCI_FILE="$TMP_TEST_DIR/uci.kv"
+
+sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/common.sh" > "$TMP_TEST_DIR/common.sh"
+sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/probe.sh" > "$TMP_TEST_DIR/probe.sh"
+sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/gh_sync.sh" > "$TMP_TEST_DIR/gh_sync.sh"
+cp "$REPO_ROOT/root/usr/libexec/cfip/sources.sh" "$TMP_TEST_DIR/sources.sh"
+
+# shellcheck disable=SC1091
+. "$TMP_TEST_DIR/common.sh"
+# shellcheck disable=SC1091
+. "$TMP_TEST_DIR/sources.sh"
+# shellcheck disable=SC1091
+. "$TMP_TEST_DIR/probe.sh"
+# shellcheck disable=SC1091
+. "$TMP_TEST_DIR/gh_sync.sh"
+
+# Test 1: Mixed source auto-detection & deduplication
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+out=""
+prev=""
+for arg in "$@"; do
+	case "$prev" in -o) out="$arg" ;; esac
+	prev="$arg"
+done
+printf '1.0.0.1:443#SG\n104.16.0.0/13\n[2606:4700::1]:443#US\n' > "$out"
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+
+printf 'include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\\n1.1.1.1:443#HK\\n1.1.1.1\\n104.16.0.0/13 # cf\\nhttps://example.com/list.txt # sub\\nbad_entry\n' > "$MOCK_UCI_FILE"
+SRC_OUT="$TMP_TEST_DIR/src.txt"
+if ! cfip_collect_sources "$SRC_OUT"; then
+	echo "FAIL Test 1: cfip_collect_sources returned non-zero"
+	exit 1
+fi
+LINE_COUNT="$(wc -l < "$SRC_OUT" | tr -d ' ')"
+if [ "$LINE_COUNT" != "4" ]; then
+	echo "FAIL Test 1: expected 4 unique sources, got $LINE_COUNT"
+	exit 1
+fi
+echo "PASS Test 1: mixed source auto-detection (IP:PORT, IPv6, CIDR, URL) & deduplication"
+
+# Test 2: Token redaction in logs
+export CFIP_SECRET_TOKEN="super_secret_token_999"
+cfip_log INFO "Uploading with token super_secret_token_999 and github_pat_ABC123XYZ"
+if grep -q "super_secret_token_999" "$CFIP_LOG_FILE" || grep -q "github_pat_ABC123XYZ" "$CFIP_LOG_FILE"; then
+	echo "FAIL Test 2: secret leaked in log!"
+	exit 1
+fi
+echo "PASS Test 2: token redaction"
+
+# Test 3: Circuit breaker
+EXISTING_OUT="$TMP_TEST_DIR/best_ips.txt"
+echo "1.1.1.1" > "$EXISTING_OUT"
+EMPTY_CSV="$TMP_TEST_DIR/empty.csv"
+echo "IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區" > "$EMPTY_CSV"
+if cfip_format_results "$EMPTY_CSV" 10 "ip_only" "$TMP_TEST_DIR/new.txt" "$TMP_TEST_DIR/new.json"; then
+	echo "FAIL Test 3: empty CSV should trigger circuit breaker failure"
+	exit 1
+fi
+echo "PASS Test 3: circuit breaker protects existing output"
+
+# Test 4: Pure AWK Shell Sort (descending speed, ascending latency tie-break)
+VALID_CSV="$TMP_TEST_DIR/valid.csv"
+cat > "$VALID_CSV" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+172.64.78.107,4,4,0.00%,217.12,9.34,DUB
+172.64.78.141,4,4,0.00%,231.46,25.93,DUB
+172.64.78.30,4,4,0.00%,263.97,40.61,SIN
+172.64.78.208,4,4,0.00%,173.46,22.59,LAX
+172.64.78.31,4,4,0.00%,190.00,40.61,SIN
+EOF
+if ! cfip_format_results "$VALID_CSV" 5 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json" 1; then
+	echo "FAIL Test 4: cfip_format_results failed on valid CSV"
+	exit 1
+fi
+FIRST_LINE="$(head -n 1 "$TMP_TEST_DIR/fmt.txt")"
+if [ "$FIRST_LINE" != "172.64.78.31#SIN(新加坡):190ms | 40.61 MB/s" ]; then
+	echo "FAIL Test 4: expected 172.64.78.31 ranked 1st, got: $FIRST_LINE"
+	exit 1
+fi
+echo "PASS Test 4: pure AWK Shell Sort strict speed descending sort & tie-breaking"
+
+# Test 5: /24 subnet expansion & deduplicated CSV merge
+EXP_IN="$TMP_TEST_DIR/exp_in.csv"
+cat > "$EXP_IN" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
+103.31.4.213,4,4,0.00%,217.17,12.51,ORD
+103.31.4.99,4,4,0.00%,220.00,10.00,ORD
+172.65.90.30,4,4,0.00%,263.97,40.61,SIN
+EOF
+EXP_OUT="$TMP_TEST_DIR/exp_ips.txt"
+cfip_expand_subnets_24 "$EXP_IN" "$EXP_OUT" 0
+if [ "$(wc -l < "$EXP_OUT" | tr -d ' ')" != "508" ]; then
+	echo "FAIL Test 5: expected 508 expanded IPs for two /24 subnets"
+	exit 1
+fi
+echo "PASS Test 5: /24 subnet expansion & deduplication"
+
+# Test 6: Pass 2 and Pass 3 merge (replaces TCP ping latency/colo with Pass 2 true HTTP latency/colo)
+PASS2_RAW="$TMP_TEST_DIR/p2_raw.csv"
+cat > "$PASS2_RAW" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,148.50,0.00,NRT
+172.64.78.20,4,4,0.00%,152.00,0.00,KIX
+EOF
+PASS3_RAW="$TMP_TEST_DIR/p3_raw.csv"
+cat > "$PASS3_RAW" <<'EOF'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,88.00,42.50,N/A
+172.64.78.20,4,4,0.00%,92.00,31.20,N/A
+EOF
+MERGED_OUT="$TMP_TEST_DIR/p2_p3_merged.csv"
+cfip_merge_pass2_pass3 "$PASS2_RAW" "$PASS3_RAW" "$MERGED_OUT"
+LINE1="$(sed -n '2p' "$MERGED_OUT")"
+if [ "$LINE1" != "172.64.78.10,4,4,0.00%,148.50,42.50,NRT" ]; then
+	echo "FAIL Test 6: expected merged row to have Pass 2 HTTP latency (148.50) + Pass 3 download speed (42.50) + colo (NRT), got: $LINE1"
+	cat "$MERGED_OUT"
+	exit 1
+fi
+echo "PASS Test 6: Pass 2 HTTP latency/colo + Pass 3 download speed seamless merge"
+
+# Test 7: Full 3-Pass Pipeline Execution & Zero-Worker-Hit verification
+THREE_PASS_LOG="$TMP_TEST_DIR/3pass_calls.log"
+: > "$THREE_PASS_LOG"
+export THREE_PASS_LOG
+
+cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
+#!/bin/sh
+printf '101'
+EOF
+chmod +x "$TMP_TEST_DIR/bin/curl"
+
+MOCK_3PASS_CFST="$TMP_TEST_DIR/bin/mock_3pass_cfst"
+cat > "$MOCK_3PASS_CFST" <<'EOF'
+#!/bin/sh
+out=""
+url=""
+dd="0"
+httping="0"
+prev=""
+for arg in "$@"; do
+	case "$prev" in
+		-o) out="$arg" ;;
+		-url) url="$arg" ;;
+	esac
+	[ "$arg" = "-dd" ] && dd="1"
+	[ "$arg" = "-httping" ] && httping="1"
+	prev="$arg"
+done
+printf '%s|%s|%s\n' "$dd" "$httping" "$url" >> "$THREE_PASS_LOG"
+if [ "$url" = "https://speed.cloudflare.com/__down?bytes=0" ]; then
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,150.00,0.00,NRT
+172.64.78.20,4,4,0.00%,160.00,0.00,KIX
+CSV
+else
+	cat > "$out" <<'CSV'
+IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
+172.64.78.10,4,4,0.00%,90.00,38.50,N/A
+172.64.78.20,4,4,0.00%,95.00,29.80,N/A
+CSV
+fi
+EOF
+chmod +x "$MOCK_3PASS_CFST"
+
+WORKER_URL="https://speed.myworker.com/cfip-secret/200mb.bin"
+cat > "$MOCK_UCI_FILE" <<EOF
+probe_mode=cfst
+cfst_bin=${MOCK_3PASS_CFST}
+direct_connect=0
+auto_expand_24=1
+pass2_delay=0
+httping=1
+colo_mode=blacklist
+cfcolo=HKG,MFM
+auto_switch_speed_url=0
+speed_url_preset=${WORKER_URL}
+verify_domain=https://ws.example.com/ws
+verify_ws=1
+filter_zero_speed=1
+top_n=10
+output_format=ip_comment
+EOF
+
+SRC_T7="$TMP_TEST_DIR/src_t7.txt"
+printf '172.64.78.0/24\n' > "$SRC_T7"
+if ! cfip_run_probe "$SRC_T7" "$TMP_TEST_DIR/t7_out.txt" "$TMP_TEST_DIR/t7_out.json"; then
+	echo "FAIL Test 7: cfip_run_probe 3-pass execution failed"
+	cat "$CFIP_LOG_FILE"
+	exit 1
+fi
+
+CALL1="$(sed -n '1p' "$THREE_PASS_LOG")"
+CALL2="$(sed -n '2p' "$THREE_PASS_LOG")"
+CALL3="$(sed -n '3p' "$THREE_PASS_LOG")"
+
+if [ "$CALL1" != "1|1|https://speed.cloudflare.com/__down?bytes=0" ]; then
+	echo "FAIL Test 7: Pass 1 should query official 0-byte trace, got: $CALL1"
+	exit 1
+fi
+if [ "$CALL2" != "1|1|https://speed.cloudflare.com/__down?bytes=0" ]; then
+	echo "FAIL Test 7: Pass 2 /24 HTTPing should query official 0-byte trace, got: $CALL2"
+	exit 1
+fi
+if [ "$CALL3" != "0|0|${WORKER_URL}" ]; then
+	echo "FAIL Test 7: Pass 3 should be download-only on worker URL with httping=0, got: $CALL3"
+	exit 1
+fi
+
+FINAL_TXT="$(head -n 1 "$TMP_TEST_DIR/t7_out.txt")"
+if [ "$FINAL_TXT" != "172.64.78.10#NRT(東京):150ms | 38.50 MB/s" ]; then
+	echo "FAIL Test 7: expected final output to have Pass 2 HTTP latency (150ms) + Pass 3 speed (38.50 MB/s) + NRT(東京), got: $FINAL_TXT"
+	cat "$TMP_TEST_DIR/t7_out.txt"
+	exit 1
+fi
+echo "PASS Test 7: full 3-Pass pipeline verified (Pass 1 & 2 on CF 0-byte trace, Pass 3 download-only on Worker, accurate HTTP latency merged)"
+
+````
+
+## File: README.md
+````md
+# luci-app-cfip (OpenWrt / ImmortalWrt 25.12+)
+
+專為 **OpenWrt 25.12.6+** 與 **ImmortalWrt 25.12.x**（`apk` 套件系統與現代純 JS LuCI）設計的 Cloudflare 優選 IP 插件。支援混合 IP 源自動識別、強制直連防代理繞過、自訂網域 WebSocket `403` 篩選、定時優選與結果自動推送至 GitHub 倉庫。
+
+> 註：OpenWrt / ImmortalWrt **24.10 及更早版本**使用 `opkg`（`.ipk` 格式），無法直接安裝 `.apk`。
+
+---
+
+## 功能特色
+
+- **現代 LuCI 前端**：純 JavaScript (`L.form` / `L.Poll`) + `rpcd` `ubus` 後端，不依賴 `luci-compat`。
+- **強制直連防代理繞過**：
+  - 自動清除代理環境變數、綁定真實 WAN 出口介面（`ubus` 自動偵測或手動指定）。
+  - 以 `cgroupv2 + nftables + ip rule` 僅針對測速進程繞過本機代理插件（OpenClash / Passwall / Passwall2 / HomeProxy / Nikki），不影響 LAN 設備；建立規則前自動冪等清理異常中斷殘留規則。
+  - 針對 `honk` / `dae` 等 eBPF 代理提供 `cfst` / `cfip_curl` 專屬進程名隔離。
+- **雙模式測速、智慧換源與機房篩選**：
+  - **CloudflareST (`cfst`)**：介面一鍵下載/更新（支援 `amd64` / `arm64` / `armv7` / `386`），內建 6 組 GitHub 下載加速鏡像與自定義地址。
+  - **智慧跨源換源重測**：出現下載失敗或配額/限流時，自動依 `-dn` 實際測速缺口計算失敗數量（不誤判未測速的 `0.00` 候選列），跳過同主機來源並先以輕量預檢排除 `403`/`404`/`429`/`5xx` 失效源，再保留 `httping` 與 `cfcolo` 條件重測。
+  - **內建 `curl` 備援模式**：無需外部二進制檔即可透過 `curl --resolve --interface` 測試 TLS TTFB、下載速度並解析 `CF-RAY` 機房。
+  - **HTTPing 與機房對照表**：支援 `-httping` 與 `-cfcolo` 黑/白名單篩選，輸入框旁附設 **`?`** 互動視窗（含 300+ 個全球機房中英文代碼，支援搜尋、點擊勾選與一鍵排除不支援 AI 地區）。
+- **自訂網域 / WebSocket 403 驗證與 `/24` 深度展開**：
+  - 可填入自己的網域或 WebSocket 端點（例如 `https://your.domain.com/ws`），支援兩階段 `/24` 展開優選（第一輪延遲預篩 + 並發 WebSocket 握手驗證，第二輪冷卻後全量測速），自動剔除邊緣回傳 `403` / `5xx` / 超時的不可用 IP（正確認別 `101 Switching Protocols`）。
+  - 可選擇自動將通過驗證的新發現黃金 `/24` 網段去重寫入「自訂 IP 源」。
+- **統一 IP 源管理**：
+  - 勾選官方段時優先從 `https://www.cloudflare.com/ips-v4` / `ips-v6` 即時拉取最新網段（離線自動降級內建備份）。
+  - 單一輸入框自動識別混用的單一 IP、`IP:PORT#備註`、`[IPv6]:PORT#備註`、CIDR 網段與 `http(s)://` 遠端訂閱網址，自動拉取合併去重。
+- **彈性輸出格式**：支援純 IP、完整 CSV，以及帶中文機房標籤格式：`104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s`。
+- **定時自動優選與 GitHub 同步**：
+  - 透過 `crond` 依自訂週期執行，並以輕量 `curl` 呼叫 GitHub Contents REST API（無需安裝 `git`），自動取得檔案 `sha` 並在內容無變化時略過提交。
+  - 下載加速鏡像與 API 上傳反代完全隔離，避免 PAT Token 傳送給第三方公開下載站。
+- **安全與日誌保護**：
+  - UCI 設定檔權限鎖定 `0600`，日誌自動將 Token 遮罩為 `<REDACTED>`。
+  - **熔斷保護**：若無任何有效通過驗證的 IP，保留本地舊名單並中止覆蓋 GitHub。
+  - 底部「運行日誌」支援即時自動捲動至最底、旁附「清空日誌」按鈕，且檔案超過 **5MB** 時自動清空重置。
+
+---
+
+## 安裝與升級方式（OpenWrt / ImmortalWrt 25.12+）
+
+### 方式 A：SSH 一鍵全自動安裝與升級（推薦，免手動下載）
+
+在路由器 SSH 執行以下短指令（自動匯入公鑰、強制安裝/升級最新 `.apk` 並清除 `/tmp/` 暫存檔）：
+
+```sh
+wget -qO- "https://raw.githubusercontent.com/sammy0101/luci-app-cfip/main/install.sh" | sh
+```
+
+> 若路由器直連 GitHub 下載較慢，可改用鏡像加速版：
+> ```sh
+> M="https://ghfast.top/"
+> wget -qO- "${M}https://raw.githubusercontent.com/sammy0101/luci-app-cfip/main/install.sh" | MIRROR="$M" sh
+> ```
+
+---
+
+### 方式 B：LuCI 網頁「上傳套件」直接安裝
+
+> 導入一次簽名公鑰後，未來升級新版 `.apk` 皆可直接在 **LuCI → 系統 → 軟體套件 → 上傳套件** 安裝，不再出現 `UNTRUSTED signature` 錯誤。
+
+#### 1. 在路由器 SSH 導入簽名公鑰（僅需執行一次）
+
+```sh
+mkdir -p /etc/apk/keys
+wget -O /etc/apk/keys/luci-app-cfip.pem "https://github.com/sammy0101/luci-app-cfip/releases/latest/download/luci-app-cfip.pem"
+echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf
+```
+
+#### 2. LuCI 網頁直接安裝
+
+1. 前往 [sammy0101/luci-app-cfip Releases](https://github.com/sammy0101/luci-app-cfip/releases) 下載最新 `luci-app-cfip-*.apk`。
+2. 進入 OpenWrt LuCI：**系統 → 軟體套件 → 上傳套件**，選擇 `.apk` 上傳並安裝。
+3. 重新整理瀏覽器（若升級後沒看到新欄位，按 `F12` → Network 勾選 `Disable cache` 後按 `F5`，或使用無痕視窗），即可於 **服務 → CF IP 優選** 開啟介面。
+
+---
+
+### 方式 C：手動上傳 `/tmp/` 後 SSH 安裝（免導入公鑰）
+
+上傳 `.apk` 至路由器 `/tmp/` 後執行（安裝成功後自動刪除 `/tmp/` 暫存檔）：
+
+```sh
+apk update && apk add --force-reinstall --allow-untrusted /tmp/luci-app-cfip-*.apk && rm -f /tmp/luci-app-cfip-*.apk && /etc/init.d/rpcd reload
+```
+
+---
+
+## 代理插件直連相容設定
+
+- **OpenClash / Passwall / Passwall2 / HomeProxy / Nikki（`nftables` 類）**：保持本插件「強制直連測速」與「cgroupv2 + nftables 代理鏈旁路」開啟即可自動繞過（若日誌提示缺乏核心模組，請執行 `apk update && apk add kmod-nft-socket`）。
+- **`honk` / `dae`（eBPF 內核層透明代理）**：因 eBPF 攔截位置早於 `nftables`，請在 `honk` / `dae` 的 `routing { ... }` 規則**最上方**加入以下一行，精準放行測速進程直連（不影響 LAN 與系統其他 `curl` 流量）：
+
+```text
+pname(cfst, cfip_curl) -> direct(must)
+```
+
+---
+
+## GitHub 同步 Token 權限設定
+
+### 推薦：Fine-grained personal access tokens（最小權限）
+1. **Repository access**：選 `Only select repositories` → 僅授權存放優選 IP 的目標倉庫。
+2. **Permissions → Repository permissions**：將 **`Contents`** 設為 **`Read and write`**（其餘保持 `No access`）。
+
+### 相容：Tokens (classic)
+- **目標倉庫為公開（Public）**：只勾選 `repo` 底下的 **`public_repo`**。
+- **目標倉庫為私人（Private）**：勾選最上方主框 **`repo`**。
+
+---
+
+## 解除安裝
+
+```sh
+apk del luci-app-cfip
+```
+
+---
+
+## 維護者發版與簽章設定
+
+1. 生成一次 ECDSA P-256 私鑰：
+   ```sh
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out cfip-private.pem
+   ```
+2. 前往 [sammy0101/luci-app-cfip Secrets 設定](https://github.com/sammy0101/luci-app-cfip/settings/secrets/actions) → **New repository secret**，建立名為 `APK_SIGN_KEY` 的 Secret 並貼上私鑰完整內容。
+3. 前往 GitHub **Actions → Build & Test luci-app-cfip → Run workflow**：
+   - 勾選 `Publish GitHub Release after build`，並於 `release_tag` 填入遞增版號（例如 `v1.0.10`），CI 會自動同步更新 `PKG_VERSION`、執行 23 項單元測試、編譯並簽章 `.apk`、連同 `luci-app-cfip.pem` 一併發佈至 Release。
+
+---
+
+## 開發與測試
+
+```sh
+dash tests/test_cfip.sh
+```
+
+````
+
+## File: .github/workflows/ci.yml
+````yml
+name: Build & Test luci-app-cfip
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release after build"
+        required: false
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag (e.g. v1.0.2; leave empty to use Makefile PKG_VERSION)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  OPENWRT_VERSION: "25.12.6"
+  OPENWRT_TARGET: "x86"
+  OPENWRT_SUBTARGET: "64"
+  PKG_NAME: "luci-app-cfip"
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install lint and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck jq nodejs dash
+
+      - name: Validate JSON files (menu.d & acl.d)
+        run: |
+          jq empty root/usr/share/luci/menu.d/luci-app-cfip.json
+          jq empty root/usr/share/rpcd/acl.d/luci-app-cfip.json
+
+      - name: Syntax check LuCI JS view
+        run: |
+          node --check htdocs/luci-static/resources/view/cfip/main.js
+
+      - name: Syntax check and lint shell scripts
+        run: |
+          for f in install.sh root/etc/init.d/cfip root/etc/uci-defaults/99_cfip root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh; do
+            echo "Checking $f"
+            dash -n "$f"
+          done
+          shellcheck -s dash install.sh root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh
+
+      - name: Run unit and circuit-breaker tests
+        run: |
+          dash tests/test_cfip.sh
+
+  build-apk:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          path: src-repo
+
+      - name: Install OpenWrt SDK prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib \
+            gettext git libncurses5-dev libssl-dev python3-setuptools rsync swig \
+            unzip zlib1g-dev file wget zstd jq openssl
+
+      - name: Download and verify OpenWrt 25.12.6 x86/64 SDK
+        run: |
+          BASE_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${OPENWRT_TARGET}/${OPENWRT_SUBTARGET}"
+          curl -fsSL "${BASE_URL}/sha256sums" -o sha256sums
+          SDK_TAR=$(awk '/openwrt-sdk-.*-x86-64.*\.(tar\.zst|tar\.xz)$/{print $2; exit}' sha256sums | sed 's/^\*//')
+          if [ -z "$SDK_TAR" ]; then
+            echo "Failed to resolve SDK filename from sha256sums"
+            exit 1
+          fi
+          echo "Resolved SDK: ${SDK_TAR}"
+          EXPECTED_SHA=$(awk -v f="${SDK_TAR}" '$2 == f || $2 == "*" f {print $1; exit}' sha256sums)
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "Failed to resolve SHA256 for ${SDK_TAR}"
+            exit 1
+          fi
+          curl -fsSL "${BASE_URL}/${SDK_TAR}" -o "${SDK_TAR}"
+          echo "${EXPECTED_SHA}  ${SDK_TAR}" | sha256sum -c -
+          mkdir -p openwrt-sdk
+          tar -xf "${SDK_TAR}" -C openwrt-sdk --strip-components=1
+          rm -f "${SDK_TAR}"
+
+      - name: Configure feeds and stage luci-app-cfip
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          cd openwrt-sdk
+          ./scripts/feeds update base packages luci
+          ./scripts/feeds install -a
+          mkdir -p "package/${PKG_NAME}"
+          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' --exclude='install.sh' ../src-repo/ "package/${PKG_NAME}/"
+          RAW_TAG="${INPUT_RELEASE_TAG}"
+          if [ -z "$RAW_TAG" ] && [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          if [ -n "$RAW_TAG" ]; then
+            BUILD_VER="${RAW_TAG#v}"
+            if ! printf '%s' "$BUILD_VER" | grep -Eq '^[0-9]+(\.[0-9]+)*(-r[0-9]+)?$'; then
+              echo "ERROR: Invalid version from tag '$RAW_TAG'"
+              exit 1
+            fi
+            BUILD_VER="${BUILD_VER%%-r*}"
+            sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${BUILD_VER}/" "package/${PKG_NAME}/Makefile"
+          fi
+          FINAL_VER=$(awk -F':=' '/^PKG_VERSION:=/{print $2; exit}' "package/${PKG_NAME}/Makefile")
+          echo "RESOLVED_TAG=v${FINAL_VER}" >> "$GITHUB_ENV"
+          echo "Building package version: ${FINAL_VER}"
+          chmod +x "package/${PKG_NAME}/root/etc/init.d/cfip"
+          chmod +x "package/${PKG_NAME}/root/etc/uci-defaults/99_cfip"
+          chmod +x "package/${PKG_NAME}/root/usr/libexec/rpcd/luci.cfip"
+          chmod +x "package/${PKG_NAME}/root/usr/libexec/cfip/"*.sh
+
+      - name: Build APK package
+        run: |
+          cd openwrt-sdk
+          cat > .config <<EOF
+          CONFIG_ALL_NONSHARED=n
+          CONFIG_ALL_KMODS=n
+          CONFIG_ALL=n
+          CONFIG_AUTOREMOVE=n
+          CONFIG_PACKAGE_${PKG_NAME}=m
+          EOF
+          make defconfig
+          make "package/${PKG_NAME}/compile" -j"$(nproc)" V=s
+          mkdir -p ../dist
+          find bin/ -type f \( -name "${PKG_NAME}*.apk" -o -name "${PKG_NAME}*.ipk" \) -exec cp -v {} ../dist/ \;
+          ls -la ../dist/
+          if ! ls ../dist/${PKG_NAME}*.apk >/dev/null 2>&1; then
+            echo "ERROR: No .apk package produced!"
+            exit 1
+          fi
+
+      - name: Sign APK package with OpenWrt apk adbsign
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+        run: |
+          APK_BIN="$(pwd)/openwrt-sdk/staging_dir/host/bin/apk"
+          if [ ! -x "$APK_BIN" ]; then
+            echo "ERROR: host apk tool not found at $APK_BIN"
+            exit 1
+          fi
+          KEY_DIR="$(pwd)/sign_keys"
+          PUB_DIR="$(pwd)/pub_keys"
+          mkdir -p "$KEY_DIR" "$PUB_DIR"
+          chmod 0700 "$KEY_DIR"
+          if [ -n "$APK_SIGN_KEY" ]; then
+            printf '%s\n' "$APK_SIGN_KEY" > "${KEY_DIR}/private.pem"
+            echo "Using persistent APK_SIGN_KEY from GitHub Secrets"
+          else
+            echo "WARNING: secrets.APK_SIGN_KEY is not set; generating ephemeral keypair for this build"
+            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "${KEY_DIR}/private.pem"
+          fi
+          chmod 0600 "${KEY_DIR}/private.pem"
+          openssl pkey -in "${KEY_DIR}/private.pem" -pubout -out "${PUB_DIR}/luci-app-cfip.pem"
+          cp "${PUB_DIR}/luci-app-cfip.pem" dist/luci-app-cfip.pem
+          for pkg in dist/${PKG_NAME}*.apk; do
+            echo "Signing $pkg..."
+            "$APK_BIN" adbsign --allow-untrusted --sign-key "${KEY_DIR}/private.pem" "$pkg"
+            VERIFY_OUT="$("$APK_BIN" verify --keys-dir "$PUB_DIR" "$pkg" 2>&1)"
+            echo "$VERIFY_OUT"
+            if printf '%s' "$VERIFY_OUT" | grep -qiE 'UNTRUSTED|ERROR|bad signature'; then
+              echo "ERROR: Signature verification failed for $pkg"
+              exit 1
+            fi
+          done
+          rm -rf "$KEY_DIR"
+
+      - name: Upload APK & Public Key Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-cfip-openwrt-25.12.6
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || env.RESOLVED_TAG }}
+          files: dist/*
+          generate_release_notes: true
+
+````
+
+## File: .github/workflows/combine-code.yml
+````yml
+name: Generate All Codebase to MD
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'combined_project_code.md' # 避免此檔案自身更新引發無限循環
+  workflow_dispatch: # 支援在 GitHub 網頁上手動觸發執行
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Combine All Files into MD
+        run: |
+          OUT_FILE="combined_project_code.md"
+          echo "# Complete Project Codebase" > "$OUT_FILE"
+          echo "Generated on: $(date)" >> "$OUT_FILE"
+          echo "" >> "$OUT_FILE"
+
+          # 遍歷專案內的所有檔案，排除依賴、Git 歷史、打包產物及二進位檔案
+          find . -type f \
+            -not -path "*/node_modules/*" \
+            -not -path "*/.git/*" \
+            -not -path "*/dist/*" \
+            -not -name "package-lock.json" \
+            -not -name "yarn.lock" \
+            -not -name "pnpm-lock.yaml" \
+            -not -name "$OUT_FILE" \
+            -not -name "*.png" \
+            -not -name "*.jpg" \
+            -not -name "*.jpeg" \
+            -not -name "*.gif" \
+            -not -name "*.ico" \
+            -not -name "*.woff*" \
+            -not -name "*.ttf" | while read -r file; do
+              
+              # 取得相對路徑與副檔名
+              rel_path="${file#./}"
+              ext="${file##*.}"
+              
+              # 如果無副檔名，清除變數避免格式混亂
+              if [ "$ext" = "$rel_path" ]; then
+                ext=""
+              fi
+              
+              # 寫入檔案標題
+              echo "## File: $rel_path" >> "$OUT_FILE"
+              # 使用四個反單引號（````）包裹，防止內部程式碼的三個反單引號造成排版衝突
+              echo "\`\`\`\`$ext" >> "$OUT_FILE"
+              cat "$file" >> "$OUT_FILE"
+              echo "" >> "$OUT_FILE"
+              echo "\`\`\`\`" >> "$OUT_FILE"
+              echo "" >> "$OUT_FILE"
+          done
+
+      - name: Commit and Push changes
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add combined_project_code.md
+          
+          if git diff --staged --quiet; then
+            echo "No changes in codebase."
+          else
+            git commit -m "docs: auto-generate complete codebase [skip ci]"
+            git push origin main
+          fi
+
+````
+
+## File: GLOSSARY.md
+````md
+# Domain Glossary (`luci-app-cfip`)
+
+| 術語 (Term) | 定義 (Definition) | 對應檔案 / UCI 鍵名 |
+| :--- | :--- | :--- |
+| **IP Source (IP 源)** | 提供候選 Cloudflare IP / CIDR 的來源（內建官方 IPv4/IPv6 段、本地自訂文字清單、遠端 HTTP/HTTPS 訂閱 URL）。 | `/usr/libexec/cfip/sources.sh`, `cfip.main.custom_ips`, `cfip.main.source_urls` |
+| **Probe Engine (測速引擎)** | 執行延遲測試與下載頻寬篩選的核心模組，支援 `CloudflareST (cfst)` 與內建 `curl` 降級模式。 | `/usr/libexec/cfip/probe.sh`, `cfip.main.probe_mode` |
+| **Best IP List (優選清單)** | 依延遲與速度排序並截取前 `top_n` 筆有效 IP 後生成的最終產物。 | `/etc/cfip/best_ips.txt`, `/var/run/cfip/results.json` |
+| **Circuit Breaker (熔斷保護)** | 當優選結果為 0 筆有效 IP 時，保留舊有清單並中止 GitHub 遠端覆蓋的安全機制。 | `/usr/libexec/cfip/run.sh` |
+| **GitHub Sync (遠端同步)** | 透過 GitHub REST Contents API（含遠端 `sha` 查詢與差異略過）將優選清單推送至指定倉庫分支。 | `/usr/libexec/cfip/gh_sync.sh` |
+| **APK Package (25.12 套件)** | 符合 OpenWrt 25.12+ `apk-tools v3` 規範的可安裝套件檔。 | `luci-app-cfip-*.apk` |
+
+````
+
+## File: root/etc/config/cfip
+````/root/etc/config/cfip
+config cfip 'main'
+	option enabled '1'
+	option direct_connect '1'
+	option direct_nft_bypass '1'
+	option direct_iface ''
+	option probe_mode 'auto'
+	option cfst_bin '/usr/bin/cfst'
+	option cfst_arch 'amd64'
+	option httping '0'
+	option colo_mode 'blacklist'
+	option cfcolo ''
+	option verify_domain ''
+	option verify_ws '1'
+	option auto_expand_24 '1'
+	option pass2_delay '15'
+	option auto_save_24 '0'
+	option speed_url_preset 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg'
+	option speed_url 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg'
+	option auto_switch_speed_url '1'
+	option threads '200'
+	option min_latency '1'
+	option max_latency '250'
+	option min_speed '0'
+	option filter_zero_speed '1'
+	option top_n '10'
+	option output_format 'ip_only'
+	option output_file '/etc/cfip/best_ips.txt'
+	option include_cf_v4 '1'
+	option include_cf_v6 '0'
+	option custom_ips ''
+	option cron_enabled '0'
+	option cron_preset '0 */6 * * *'
+	option cron_expr '0 */6 * * *'
+	option github_proxy_preset ''
+	option github_api_proxy ''
+	option github_enabled '0'
+	option github_repo ''
+	option github_branch 'main'
+	option github_path 'best_ips.txt'
+	option github_token ''
+	option github_upload_proxy ''
+	option commit_message 'chore(cfip): update best Cloudflare IPs'
+	option skip_unchanged '1'
+
+````
+
+## File: root/etc/uci-defaults/99_cfip
+````/root/etc/uci-defaults/99_cfip
+#!/bin/sh
+
+chmod 0600 /etc/config/cfip 2>/dev/null || true
+mkdir -p /etc/cfip /var/run/cfip
+
+if ! uci -q get ucitrack.@cfip[0] >/dev/null 2>&1; then
+	uci -q batch <<-EOF
+		add ucitrack cfip
+		set ucitrack.@cfip[-1].init='cfip'
+		commit ucitrack
+	EOF
+fi
+
+/etc/init.d/cfip enable >/dev/null 2>&1 || true
+/etc/init.d/cfip start >/dev/null 2>&1 || true
+/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+
+exit 0
+
+````
+
+## File: root/etc/init.d/cfip
+````d/cfip
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+CRON_FILE="/etc/crontabs/root"
+CRON_TAG="# luci-app-cfip"
+
+_ensure_permissions() {
+	if [ -f /etc/config/cfip ]; then
+		chmod 0600 /etc/config/cfip
+	fi
+	mkdir -p /etc/cfip /var/run/cfip /var/log
+}
+
+_sync_cron() {
+	local enabled cron_enabled cron_preset cron_expr expr tmp_cron
+	config_load cfip
+	config_get enabled main enabled '1'
+	config_get cron_enabled main cron_enabled '0'
+	config_get cron_preset main cron_preset '0 */6 * * *'
+	config_get cron_expr main cron_expr ''
+
+	if [ "$cron_preset" = "custom" ]; then
+		expr="$cron_expr"
+	else
+		expr="$cron_preset"
+	fi
+
+	mkdir -p /etc/crontabs
+	touch "$CRON_FILE"
+	tmp_cron="/tmp/cfip_cron.$$"
+	grep -vF "$CRON_TAG" "$CRON_FILE" > "$tmp_cron" 2>/dev/null || true
+
+	if [ "$enabled" = "1" ] && [ "$cron_enabled" = "1" ] && [ -n "$expr" ]; then
+		printf '%s /usr/libexec/cfip/run.sh >/dev/null 2>&1 %s\n' "$expr" "$CRON_TAG" >> "$tmp_cron"
+	fi
+
+	if ! cmp -s "$tmp_cron" "$CRON_FILE" 2>/dev/null; then
+		mv "$tmp_cron" "$CRON_FILE"
+		/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
+	else
+		rm -f "$tmp_cron"
+	fi
+}
+
+start_service() {
+	_ensure_permissions
+	_sync_cron
+}
+
+stop_service() {
+	local tmp_cron
+	if [ -f "$CRON_FILE" ]; then
+		tmp_cron="/tmp/cfip_cron.$$"
+		grep -vF "$CRON_TAG" "$CRON_FILE" > "$tmp_cron" 2>/dev/null || true
+		if ! cmp -s "$tmp_cron" "$CRON_FILE" 2>/dev/null; then
+			mv "$tmp_cron" "$CRON_FILE"
+			/etc/init.d/cron reload >/dev/null 2>&1 || true
+		else
+			rm -f "$tmp_cron"
+		fi
+	fi
+}
+
+reload_service() {
+	_ensure_permissions
+	_sync_cron
+}
+
+service_triggers() {
+	procd_add_reload_trigger "cfip"
+}
+
+````
+
+## File: root/usr/libexec/cfip/sources.sh
+````sh
+#!/bin/sh
+
+CFIP_OFFICIAL_V4_URL="https://www.cloudflare.com/ips-v4"
+CFIP_OFFICIAL_V6_URL="https://www.cloudflare.com/ips-v6"
+
+CFIP_BUILTIN_V4="173.245.48.0/20
+103.21.244.0/22
+103.22.200.0/22
+103.31.4.0/22
+141.101.64.0/18
+108.162.192.0/18
+190.93.240.0/20
+188.114.96.0/20
+197.234.240.0/22
+198.41.128.0/17
+162.158.0.0/15
+104.16.0.0/13
+104.24.0.0/14
+172.64.0.0/13
+131.0.72.0/22"
+
+CFIP_BUILTIN_V6="2400:cb00::/32
+2606:4700::/32
+2803:f800::/32
+2405:b500::/32
+2405:8100::/32
+2a06:98c0::/29
+2c0f:f248::/32"
+
+cfip_normalize_ip_lines() {
+	awk '
+	{
+		gsub(/\r/, "", $0)
+		sub(/#.*/, "", $0)
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
+		if ($0 == "") next
+		split($0, parts, /[[:space:],;]+/)
+		cand = parts[1]
+		gsub(/^"+|"+$/, "", cand)
+		if (cand ~ /^\[[0-9A-Fa-f:]+\](:[0-9]+)?$/) {
+			sub(/^\[/, "", cand)
+			sub(/\](:[0-9]+)?$/, "", cand)
+		} else if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]+$/) {
+			sub(/:[0-9]+$/, "", cand)
+		}
+		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || (index(cand, ":") > 0 && cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/)) {
+			if (!(cand in seen)) {
+				seen[cand] = 1
+				print cand
+			}
+		}
+	}'
+}
+
+cfip_parse_mixed_sources() {
+	local ip_out="$1"
+	local url_out="$2"
+	local bad_out="$3"
+
+	awk -v ip_f="$ip_out" -v url_f="$url_out" -v bad_f="$bad_out" '
+	{
+		gsub(/\r/, "", $0)
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
+		if ($0 == "" || $0 ~ /^#/) next
+		sub(/[[:space:]]+#.*$/, "", $0)
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
+		if ($0 == "") next
+		split($0, parts, /[[:space:],;]+/)
+		cand = parts[1]
+		gsub(/^"+|"+$/, "", cand)
+		if (cand ~ /^https?:\/\/[^[:space:]]+$/) {
+			print cand >> url_f
+			next
+		}
+		sub(/#.*/, "", cand)
+		if (cand == "") next
+		if (cand ~ /^\[[0-9A-Fa-f:]+\](:[0-9]+)?$/) {
+			sub(/^\[/, "", cand)
+			sub(/\](:[0-9]+)?$/, "", cand)
+		} else if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]+$/) {
+			sub(/:[0-9]+$/, "", cand)
+		}
+		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || (index(cand, ":") > 0 && cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/)) {
+			print cand >> ip_f
+		} else {
+			print cand >> bad_f
+		}
+	}'
+}
+
+cfip_fetch_official_list() {
+	local url="$1"
+	local fallback_text="$2"
+	local target_file="$3"
+	local label="$4"
+	local tmp_dl="${target_file}.off.$$"
+	local tmp_norm="${target_file}.norm.$$"
+
+	if curl -fsSL --connect-timeout 5 --max-time 12 "$url" -o "$tmp_dl" 2>/dev/null; then
+		cfip_normalize_ip_lines < "$tmp_dl" > "$tmp_norm"
+		local n
+		n="$(wc -l < "$tmp_norm" 2>/dev/null || echo 0)"
+		if [ "$n" -ge 3 ]; then
+			cat "$tmp_norm" >> "$target_file"
+			cfip_log INFO "Synced official $label list from $url ($n CIDRs)"
+			rm -f "$tmp_dl" "$tmp_norm"
+			return 0
+		fi
+	fi
+
+	rm -f "$tmp_dl" "$tmp_norm"
+	printf '%s\n' "$fallback_text" >> "$target_file"
+	cfip_log WARN "Failed to fetch live $label list ($url); using built-in fallback"
+	return 0
+}
+
+cfip_collect_sources() {
+	local out_file="$1"
+	local raw_file="${out_file}.raw.$$"
+	local url_file="${out_file}.urls.$$"
+	local bad_file="${out_file}.bad.$$"
+	local include_v4 include_v6 custom_ips legacy_urls url tmp_dl bad_entry
+
+	: > "$raw_file"
+	: > "$url_file"
+	: > "$bad_file"
+
+	include_v4="$(cfip_uci_get include_cf_v4 '1')"
+	include_v6="$(cfip_uci_get include_cf_v6 '0')"
+	custom_ips="$(cfip_uci_get custom_ips '')"
+	legacy_urls="$(cfip_uci_get_list source_urls)"
+
+	if [ "$include_v4" = "1" ]; then
+		cfip_fetch_official_list "$CFIP_OFFICIAL_V4_URL" "$CFIP_BUILTIN_V4" "$raw_file" "Cloudflare IPv4"
+	fi
+
+	if [ "$include_v6" = "1" ]; then
+		cfip_fetch_official_list "$CFIP_OFFICIAL_V6_URL" "$CFIP_BUILTIN_V6" "$raw_file" "Cloudflare IPv6"
+	fi
+
+	if [ -n "$custom_ips" ]; then
+		printf '%s\n' "$custom_ips" | cfip_parse_mixed_sources "$raw_file" "$url_file" "$bad_file"
+	fi
+
+	if [ -n "$legacy_urls" ]; then
+		for url in $legacy_urls; do
+			printf '%s\n' "$url" >> "$url_file"
+		done
+	fi
+
+	if [ -s "$bad_file" ]; then
+		while IFS= read -r bad_entry; do
+			[ -z "$bad_entry" ] && continue
+			cfip_log WARN "Ignored unrecognized source entry: $bad_entry"
+		done < "$bad_file"
+	fi
+
+	if [ -s "$url_file" ]; then
+		local uniq_urls="${out_file}.uurls.$$"
+		awk '!seen[$0]++' "$url_file" > "$uniq_urls"
+		while IFS= read -r url; do
+			[ -z "$url" ] && continue
+			case "$url" in
+				http://*|https://*)
+					tmp_dl="${out_file}.dl.$$"
+					if curl -fsSL --connect-timeout 10 --max-time 25 "$url" -o "$tmp_dl" 2>/dev/null; then
+						cat "$tmp_dl" >> "$raw_file"
+						printf '\n' >> "$raw_file"
+						cfip_log INFO "Fetched remote IP source: $url"
+					else
+						cfip_log WARN "Failed to fetch remote IP source: $url"
+					fi
+					rm -f "$tmp_dl"
+					;;
+				*)
+					cfip_log WARN "Ignored invalid source URL scheme: $url"
+					;;
+			esac
+		done < "$uniq_urls"
+		rm -f "$uniq_urls"
+	fi
+
+	cfip_normalize_ip_lines < "$raw_file" > "$out_file"
+	rm -f "$raw_file" "$url_file" "$bad_file"
+
+	local count
+	count="$(wc -l < "$out_file" 2>/dev/null || echo 0)"
+	cfip_log INFO "Collected $count unique IP/CIDR source entries"
+	[ "$count" -gt 0 ]
+}
+
+````
+
+## File: root/usr/libexec/cfip/run.sh
+````sh
+#!/bin/sh
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+. "${SCRIPT_DIR}/common.sh"
+# shellcheck disable=SC1091
+. "${SCRIPT_DIR}/sources.sh"
+# shellcheck disable=SC1091
+. "${SCRIPT_DIR}/probe.sh"
+# shellcheck disable=SC1091
+. "${SCRIPT_DIR}/gh_sync.sh"
+
+MODE="${1:-full}"
+
+cfip_init_dirs
+
+if ! cfip_acquire_lock; then
+	cfip_log WARN "Another cfip task is already running; skipping"
+	exit 0
+fi
+
+rm -f "${CFIP_RUN_DIR}/stop_requested"
+
+OUTPUT_FILE="$(cfip_uci_get output_file '/etc/cfip/best_ips.txt')"
+mkdir -p "$(dirname "$OUTPUT_FILE")"
+
+PREV_LAST_RUN="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_run' 2>/dev/null || echo '')"
+PREV_COUNT="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_count' 2>/dev/null || echo '0')"
+PREV_SYNC_STATUS="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_sync_status' 2>/dev/null || echo 'never')"
+PREV_SYNC_TIME="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_sync_time' 2>/dev/null || echo '')"
+STATE_FINALIZED=0
+
+# shellcheck disable=SC2329
+cfip_cleanup_run() {
+	cfip_direct_leave
+	if [ "$STATE_FINALIZED" -eq 0 ]; then
+		if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+			cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" "Stopped by user"
+		else
+			cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" "Task interrupted"
+		fi
+	fi
+	rm -f "${CFIP_RUN_DIR}/stop_requested"
+	cfip_release_lock
+}
+trap cfip_cleanup_run EXIT INT TERM
+
+if [ "$MODE" = "sync_only" ]; then
+	cfip_write_state 1 "syncing" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
+	cfip_log INFO "Starting manual GitHub sync of $OUTPUT_FILE"
+	if cfip_sync_github "$OUTPUT_FILE"; then
+		SYNC_RC=0
+		SYNC_STATUS="success"
+		SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
+		LAST_ERR=""
+	else
+		SYNC_RC=$?
+		if [ "$SYNC_RC" -eq 2 ]; then
+			SYNC_STATUS="unchanged"
+			SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
+			LAST_ERR=""
+		else
+			SYNC_STATUS="failed"
+			SYNC_TIME="$PREV_SYNC_TIME"
+			LAST_ERR="GitHub sync failed; check log"
+		fi
+	fi
+	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "$SYNC_STATUS" "$SYNC_TIME" "$LAST_ERR"
+	STATE_FINALIZED=1
+	exit 0
+fi
+
+ENABLED="$(cfip_uci_get enabled '1')"
+if [ "$ENABLED" != "1" ] && [ "$MODE" != "force" ]; then
+	cfip_log INFO "cfip is disabled in UCI; exiting"
+	STATE_FINALIZED=1
+	exit 0
+fi
+
+cfip_write_state 1 "collecting_sources" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
+
+SRC_FILE="${CFIP_RUN_DIR}/sources.$$.txt"
+TMP_OUT="${CFIP_RUN_DIR}/best_ips.$$.tmp"
+TMP_JSON="${CFIP_RUN_DIR}/results.$$.tmp.json"
+
+if ! cfip_collect_sources "$SRC_FILE"; then
+	cfip_log ERROR "No IP sources available; aborting"
+	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" "No IP sources available"
+	STATE_FINALIZED=1
+	rm -f "$SRC_FILE"
+	exit 1
+fi
+
+if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+	rm -f "$SRC_FILE"
+	exit 0
+fi
+
+cfip_write_state 1 "probing" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
+
+if ! cfip_run_probe "$SRC_FILE" "$TMP_OUT" "$TMP_JSON"; then
+	if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+		rm -f "$SRC_FILE" "$TMP_OUT" "$TMP_JSON"
+		exit 0
+	fi
+	cfip_log ERROR "Circuit breaker triggered: 0 valid IPs found. Keeping existing $OUTPUT_FILE and skipping GitHub sync"
+	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "skipped_empty" "$PREV_SYNC_TIME" "0 valid IPs found; previous list preserved"
+	STATE_FINALIZED=1
+	rm -f "$SRC_FILE" "$TMP_OUT" "$TMP_JSON"
+	exit 1
+fi
+
+rm -f "$SRC_FILE"
+
+if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+	rm -f "$TMP_OUT" "$TMP_JSON"
+	exit 0
+fi
+
+NEW_COUNT="$(jsonfilter -i "$TMP_JSON" -e '@.count' 2>/dev/null || echo '0')"
+if [ "$NEW_COUNT" -le 0 ] || [ ! -s "$TMP_OUT" ]; then
+	cfip_log ERROR "Circuit breaker triggered: invalid output count ($NEW_COUNT)"
+	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "skipped_empty" "$PREV_SYNC_TIME" "Invalid output count"
+	STATE_FINALIZED=1
+	rm -f "$TMP_OUT" "$TMP_JSON"
+	exit 1
+fi
+
+mv "$TMP_OUT" "$OUTPUT_FILE"
+mv "$TMP_JSON" "$CFIP_RESULTS_FILE"
+NOW_TS="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
+cfip_log INFO "Updated $OUTPUT_FILE with $NEW_COUNT best IPs"
+
+cfip_write_state 1 "syncing" "$NOW_TS" "$NEW_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
+
+GH_ENABLED="$(cfip_uci_get github_enabled '0')"
+SYNC_STATUS="$PREV_SYNC_STATUS"
+SYNC_TIME="$PREV_SYNC_TIME"
+LAST_ERR=""
+
+if [ "$GH_ENABLED" = "1" ]; then
+	cfip_sync_github "$OUTPUT_FILE"
+	SYNC_RC=$?
+	if [ "$SYNC_RC" -eq 0 ]; then
+		SYNC_STATUS="success"
+		SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
+	elif [ "$SYNC_RC" -eq 2 ]; then
+		SYNC_STATUS="unchanged"
+		SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
+	else
+		SYNC_STATUS="failed"
+		LAST_ERR="GitHub upload failed; see log"
+	fi
+else
+	SYNC_STATUS="disabled"
+fi
+
+cfip_write_state 0 "idle" "$NOW_TS" "$NEW_COUNT" "$SYNC_STATUS" "$SYNC_TIME" "$LAST_ERR"
+STATE_FINALIZED=1
+exit 0
+
+````
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -514,171 +2678,6 @@ cfip_sync_github() {
 		return 1
 	fi
 }
-
-````
-
-## File: root/usr/libexec/cfip/run.sh
-````sh
-#!/bin/sh
-
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck disable=SC1091
-. "${SCRIPT_DIR}/common.sh"
-# shellcheck disable=SC1091
-. "${SCRIPT_DIR}/sources.sh"
-# shellcheck disable=SC1091
-. "${SCRIPT_DIR}/probe.sh"
-# shellcheck disable=SC1091
-. "${SCRIPT_DIR}/gh_sync.sh"
-
-MODE="${1:-full}"
-
-cfip_init_dirs
-
-if ! cfip_acquire_lock; then
-	cfip_log WARN "Another cfip task is already running; skipping"
-	exit 0
-fi
-
-rm -f "${CFIP_RUN_DIR}/stop_requested"
-
-OUTPUT_FILE="$(cfip_uci_get output_file '/etc/cfip/best_ips.txt')"
-mkdir -p "$(dirname "$OUTPUT_FILE")"
-
-PREV_LAST_RUN="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_run' 2>/dev/null || echo '')"
-PREV_COUNT="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_count' 2>/dev/null || echo '0')"
-PREV_SYNC_STATUS="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_sync_status' 2>/dev/null || echo 'never')"
-PREV_SYNC_TIME="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_sync_time' 2>/dev/null || echo '')"
-STATE_FINALIZED=0
-
-# shellcheck disable=SC2329
-cfip_cleanup_run() {
-	cfip_direct_leave
-	if [ "$STATE_FINALIZED" -eq 0 ]; then
-		if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
-			cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" "Stopped by user"
-		else
-			cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" "Task interrupted"
-		fi
-	fi
-	rm -f "${CFIP_RUN_DIR}/stop_requested"
-	cfip_release_lock
-}
-trap cfip_cleanup_run EXIT INT TERM
-
-if [ "$MODE" = "sync_only" ]; then
-	cfip_write_state 1 "syncing" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
-	cfip_log INFO "Starting manual GitHub sync of $OUTPUT_FILE"
-	if cfip_sync_github "$OUTPUT_FILE"; then
-		SYNC_RC=0
-		SYNC_STATUS="success"
-		SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
-		LAST_ERR=""
-	else
-		SYNC_RC=$?
-		if [ "$SYNC_RC" -eq 2 ]; then
-			SYNC_STATUS="unchanged"
-			SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
-			LAST_ERR=""
-		else
-			SYNC_STATUS="failed"
-			SYNC_TIME="$PREV_SYNC_TIME"
-			LAST_ERR="GitHub sync failed; check log"
-		fi
-	fi
-	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "$SYNC_STATUS" "$SYNC_TIME" "$LAST_ERR"
-	STATE_FINALIZED=1
-	exit 0
-fi
-
-ENABLED="$(cfip_uci_get enabled '1')"
-if [ "$ENABLED" != "1" ] && [ "$MODE" != "force" ]; then
-	cfip_log INFO "cfip is disabled in UCI; exiting"
-	STATE_FINALIZED=1
-	exit 0
-fi
-
-cfip_write_state 1 "collecting_sources" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
-
-SRC_FILE="${CFIP_RUN_DIR}/sources.$$.txt"
-TMP_OUT="${CFIP_RUN_DIR}/best_ips.$$.tmp"
-TMP_JSON="${CFIP_RUN_DIR}/results.$$.tmp.json"
-
-if ! cfip_collect_sources "$SRC_FILE"; then
-	cfip_log ERROR "No IP sources available; aborting"
-	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" "No IP sources available"
-	STATE_FINALIZED=1
-	rm -f "$SRC_FILE"
-	exit 1
-fi
-
-if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
-	rm -f "$SRC_FILE"
-	exit 0
-fi
-
-cfip_write_state 1 "probing" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
-
-if ! cfip_run_probe "$SRC_FILE" "$TMP_OUT" "$TMP_JSON"; then
-	if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
-		rm -f "$SRC_FILE" "$TMP_OUT" "$TMP_JSON"
-		exit 0
-	fi
-	cfip_log ERROR "Circuit breaker triggered: 0 valid IPs found. Keeping existing $OUTPUT_FILE and skipping GitHub sync"
-	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "skipped_empty" "$PREV_SYNC_TIME" "0 valid IPs found; previous list preserved"
-	STATE_FINALIZED=1
-	rm -f "$SRC_FILE" "$TMP_OUT" "$TMP_JSON"
-	exit 1
-fi
-
-rm -f "$SRC_FILE"
-
-if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
-	rm -f "$TMP_OUT" "$TMP_JSON"
-	exit 0
-fi
-
-NEW_COUNT="$(jsonfilter -i "$TMP_JSON" -e '@.count' 2>/dev/null || echo '0')"
-if [ "$NEW_COUNT" -le 0 ] || [ ! -s "$TMP_OUT" ]; then
-	cfip_log ERROR "Circuit breaker triggered: invalid output count ($NEW_COUNT)"
-	cfip_write_state 0 "idle" "$PREV_LAST_RUN" "$PREV_COUNT" "skipped_empty" "$PREV_SYNC_TIME" "Invalid output count"
-	STATE_FINALIZED=1
-	rm -f "$TMP_OUT" "$TMP_JSON"
-	exit 1
-fi
-
-mv "$TMP_OUT" "$OUTPUT_FILE"
-mv "$TMP_JSON" "$CFIP_RESULTS_FILE"
-NOW_TS="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
-cfip_log INFO "Updated $OUTPUT_FILE with $NEW_COUNT best IPs"
-
-cfip_write_state 1 "syncing" "$NOW_TS" "$NEW_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
-
-GH_ENABLED="$(cfip_uci_get github_enabled '0')"
-SYNC_STATUS="$PREV_SYNC_STATUS"
-SYNC_TIME="$PREV_SYNC_TIME"
-LAST_ERR=""
-
-if [ "$GH_ENABLED" = "1" ]; then
-	cfip_sync_github "$OUTPUT_FILE"
-	SYNC_RC=$?
-	if [ "$SYNC_RC" -eq 0 ]; then
-		SYNC_STATUS="success"
-		SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
-	elif [ "$SYNC_RC" -eq 2 ]; then
-		SYNC_STATUS="unchanged"
-		SYNC_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
-	else
-		SYNC_STATUS="failed"
-		LAST_ERR="GitHub upload failed; see log"
-	fi
-else
-	SYNC_STATUS="disabled"
-fi
-
-cfip_write_state 0 "idle" "$NOW_TS" "$NEW_COUNT" "$SYNC_STATUS" "$SYNC_TIME" "$LAST_ERR"
-STATE_FINALIZED=1
-exit 0
 
 ````
 
@@ -2210,201 +4209,6 @@ cfip_run_probe() {
 
 ````
 
-## File: root/usr/libexec/cfip/sources.sh
-````sh
-#!/bin/sh
-
-CFIP_OFFICIAL_V4_URL="https://www.cloudflare.com/ips-v4"
-CFIP_OFFICIAL_V6_URL="https://www.cloudflare.com/ips-v6"
-
-CFIP_BUILTIN_V4="173.245.48.0/20
-103.21.244.0/22
-103.22.200.0/22
-103.31.4.0/22
-141.101.64.0/18
-108.162.192.0/18
-190.93.240.0/20
-188.114.96.0/20
-197.234.240.0/22
-198.41.128.0/17
-162.158.0.0/15
-104.16.0.0/13
-104.24.0.0/14
-172.64.0.0/13
-131.0.72.0/22"
-
-CFIP_BUILTIN_V6="2400:cb00::/32
-2606:4700::/32
-2803:f800::/32
-2405:b500::/32
-2405:8100::/32
-2a06:98c0::/29
-2c0f:f248::/32"
-
-cfip_normalize_ip_lines() {
-	awk '
-	{
-		gsub(/\r/, "", $0)
-		sub(/#.*/, "", $0)
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
-		if ($0 == "") next
-		split($0, parts, /[[:space:],;]+/)
-		cand = parts[1]
-		gsub(/^"+|"+$/, "", cand)
-		if (cand ~ /^\[[0-9A-Fa-f:]+\](:[0-9]+)?$/) {
-			sub(/^\[/, "", cand)
-			sub(/\](:[0-9]+)?$/, "", cand)
-		} else if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]+$/) {
-			sub(/:[0-9]+$/, "", cand)
-		}
-		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || (index(cand, ":") > 0 && cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/)) {
-			if (!(cand in seen)) {
-				seen[cand] = 1
-				print cand
-			}
-		}
-	}'
-}
-
-cfip_parse_mixed_sources() {
-	local ip_out="$1"
-	local url_out="$2"
-	local bad_out="$3"
-
-	awk -v ip_f="$ip_out" -v url_f="$url_out" -v bad_f="$bad_out" '
-	{
-		gsub(/\r/, "", $0)
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
-		if ($0 == "" || $0 ~ /^#/) next
-		sub(/[[:space:]]+#.*$/, "", $0)
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
-		if ($0 == "") next
-		split($0, parts, /[[:space:],;]+/)
-		cand = parts[1]
-		gsub(/^"+|"+$/, "", cand)
-		if (cand ~ /^https?:\/\/[^[:space:]]+$/) {
-			print cand >> url_f
-			next
-		}
-		sub(/#.*/, "", cand)
-		if (cand == "") next
-		if (cand ~ /^\[[0-9A-Fa-f:]+\](:[0-9]+)?$/) {
-			sub(/^\[/, "", cand)
-			sub(/\](:[0-9]+)?$/, "", cand)
-		} else if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]+$/) {
-			sub(/:[0-9]+$/, "", cand)
-		}
-		if (cand ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ || (index(cand, ":") > 0 && cand ~ /^[0-9A-Fa-f:]+(\/[0-9]{1,3})?$/)) {
-			print cand >> ip_f
-		} else {
-			print cand >> bad_f
-		}
-	}'
-}
-
-cfip_fetch_official_list() {
-	local url="$1"
-	local fallback_text="$2"
-	local target_file="$3"
-	local label="$4"
-	local tmp_dl="${target_file}.off.$$"
-	local tmp_norm="${target_file}.norm.$$"
-
-	if curl -fsSL --connect-timeout 5 --max-time 12 "$url" -o "$tmp_dl" 2>/dev/null; then
-		cfip_normalize_ip_lines < "$tmp_dl" > "$tmp_norm"
-		local n
-		n="$(wc -l < "$tmp_norm" 2>/dev/null || echo 0)"
-		if [ "$n" -ge 3 ]; then
-			cat "$tmp_norm" >> "$target_file"
-			cfip_log INFO "Synced official $label list from $url ($n CIDRs)"
-			rm -f "$tmp_dl" "$tmp_norm"
-			return 0
-		fi
-	fi
-
-	rm -f "$tmp_dl" "$tmp_norm"
-	printf '%s\n' "$fallback_text" >> "$target_file"
-	cfip_log WARN "Failed to fetch live $label list ($url); using built-in fallback"
-	return 0
-}
-
-cfip_collect_sources() {
-	local out_file="$1"
-	local raw_file="${out_file}.raw.$$"
-	local url_file="${out_file}.urls.$$"
-	local bad_file="${out_file}.bad.$$"
-	local include_v4 include_v6 custom_ips legacy_urls url tmp_dl bad_entry
-
-	: > "$raw_file"
-	: > "$url_file"
-	: > "$bad_file"
-
-	include_v4="$(cfip_uci_get include_cf_v4 '1')"
-	include_v6="$(cfip_uci_get include_cf_v6 '0')"
-	custom_ips="$(cfip_uci_get custom_ips '')"
-	legacy_urls="$(cfip_uci_get_list source_urls)"
-
-	if [ "$include_v4" = "1" ]; then
-		cfip_fetch_official_list "$CFIP_OFFICIAL_V4_URL" "$CFIP_BUILTIN_V4" "$raw_file" "Cloudflare IPv4"
-	fi
-
-	if [ "$include_v6" = "1" ]; then
-		cfip_fetch_official_list "$CFIP_OFFICIAL_V6_URL" "$CFIP_BUILTIN_V6" "$raw_file" "Cloudflare IPv6"
-	fi
-
-	if [ -n "$custom_ips" ]; then
-		printf '%s\n' "$custom_ips" | cfip_parse_mixed_sources "$raw_file" "$url_file" "$bad_file"
-	fi
-
-	if [ -n "$legacy_urls" ]; then
-		for url in $legacy_urls; do
-			printf '%s\n' "$url" >> "$url_file"
-		done
-	fi
-
-	if [ -s "$bad_file" ]; then
-		while IFS= read -r bad_entry; do
-			[ -z "$bad_entry" ] && continue
-			cfip_log WARN "Ignored unrecognized source entry: $bad_entry"
-		done < "$bad_file"
-	fi
-
-	if [ -s "$url_file" ]; then
-		local uniq_urls="${out_file}.uurls.$$"
-		awk '!seen[$0]++' "$url_file" > "$uniq_urls"
-		while IFS= read -r url; do
-			[ -z "$url" ] && continue
-			case "$url" in
-				http://*|https://*)
-					tmp_dl="${out_file}.dl.$$"
-					if curl -fsSL --connect-timeout 10 --max-time 25 "$url" -o "$tmp_dl" 2>/dev/null; then
-						cat "$tmp_dl" >> "$raw_file"
-						printf '\n' >> "$raw_file"
-						cfip_log INFO "Fetched remote IP source: $url"
-					else
-						cfip_log WARN "Failed to fetch remote IP source: $url"
-					fi
-					rm -f "$tmp_dl"
-					;;
-				*)
-					cfip_log WARN "Ignored invalid source URL scheme: $url"
-					;;
-			esac
-		done < "$uniq_urls"
-		rm -f "$uniq_urls"
-	fi
-
-	cfip_normalize_ip_lines < "$raw_file" > "$out_file"
-	rm -f "$raw_file" "$url_file" "$bad_file"
-
-	local count
-	count="$(wc -l < "$out_file" 2>/dev/null || echo 0)"
-	cfip_log INFO "Collected $count unique IP/CIDR source entries"
-	[ "$count" -gt 0 ]
-}
-
-````
-
 ## File: root/usr/libexec/rpcd/luci.cfip
 ````cfip
 #!/bin/sh
@@ -2657,176 +4461,6 @@ esac
 
 ````
 
-## File: root/etc/config/cfip
-````/root/etc/config/cfip
-config cfip 'main'
-	option enabled '1'
-	option direct_connect '1'
-	option direct_nft_bypass '1'
-	option direct_iface ''
-	option probe_mode 'auto'
-	option cfst_bin '/usr/bin/cfst'
-	option cfst_arch 'amd64'
-	option httping '0'
-	option colo_mode 'blacklist'
-	option cfcolo ''
-	option verify_domain ''
-	option verify_ws '1'
-	option auto_expand_24 '1'
-	option pass2_delay '15'
-	option auto_save_24 '0'
-	option speed_url_preset 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg'
-	option speed_url 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg'
-	option auto_switch_speed_url '1'
-	option threads '200'
-	option min_latency '1'
-	option max_latency '250'
-	option min_speed '0'
-	option filter_zero_speed '1'
-	option top_n '10'
-	option output_format 'ip_only'
-	option output_file '/etc/cfip/best_ips.txt'
-	option include_cf_v4 '1'
-	option include_cf_v6 '0'
-	option custom_ips ''
-	option cron_enabled '0'
-	option cron_preset '0 */6 * * *'
-	option cron_expr '0 */6 * * *'
-	option github_proxy_preset ''
-	option github_api_proxy ''
-	option github_enabled '0'
-	option github_repo ''
-	option github_branch 'main'
-	option github_path 'best_ips.txt'
-	option github_token ''
-	option github_upload_proxy ''
-	option commit_message 'chore(cfip): update best Cloudflare IPs'
-	option skip_unchanged '1'
-
-````
-
-## File: root/etc/init.d/cfip
-````d/cfip
-#!/bin/sh /etc/rc.common
-
-START=95
-STOP=10
-USE_PROCD=1
-
-CRON_FILE="/etc/crontabs/root"
-CRON_TAG="# luci-app-cfip"
-
-_ensure_permissions() {
-	if [ -f /etc/config/cfip ]; then
-		chmod 0600 /etc/config/cfip
-	fi
-	mkdir -p /etc/cfip /var/run/cfip /var/log
-}
-
-_sync_cron() {
-	local enabled cron_enabled cron_preset cron_expr expr tmp_cron
-	config_load cfip
-	config_get enabled main enabled '1'
-	config_get cron_enabled main cron_enabled '0'
-	config_get cron_preset main cron_preset '0 */6 * * *'
-	config_get cron_expr main cron_expr ''
-
-	if [ "$cron_preset" = "custom" ]; then
-		expr="$cron_expr"
-	else
-		expr="$cron_preset"
-	fi
-
-	mkdir -p /etc/crontabs
-	touch "$CRON_FILE"
-	tmp_cron="/tmp/cfip_cron.$$"
-	grep -vF "$CRON_TAG" "$CRON_FILE" > "$tmp_cron" 2>/dev/null || true
-
-	if [ "$enabled" = "1" ] && [ "$cron_enabled" = "1" ] && [ -n "$expr" ]; then
-		printf '%s /usr/libexec/cfip/run.sh >/dev/null 2>&1 %s\n' "$expr" "$CRON_TAG" >> "$tmp_cron"
-	fi
-
-	if ! cmp -s "$tmp_cron" "$CRON_FILE" 2>/dev/null; then
-		mv "$tmp_cron" "$CRON_FILE"
-		/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
-	else
-		rm -f "$tmp_cron"
-	fi
-}
-
-start_service() {
-	_ensure_permissions
-	_sync_cron
-}
-
-stop_service() {
-	local tmp_cron
-	if [ -f "$CRON_FILE" ]; then
-		tmp_cron="/tmp/cfip_cron.$$"
-		grep -vF "$CRON_TAG" "$CRON_FILE" > "$tmp_cron" 2>/dev/null || true
-		if ! cmp -s "$tmp_cron" "$CRON_FILE" 2>/dev/null; then
-			mv "$tmp_cron" "$CRON_FILE"
-			/etc/init.d/cron reload >/dev/null 2>&1 || true
-		else
-			rm -f "$tmp_cron"
-		fi
-	fi
-}
-
-reload_service() {
-	_ensure_permissions
-	_sync_cron
-}
-
-service_triggers() {
-	procd_add_reload_trigger "cfip"
-}
-
-````
-
-## File: root/etc/uci-defaults/99_cfip
-````/root/etc/uci-defaults/99_cfip
-#!/bin/sh
-
-chmod 0600 /etc/config/cfip 2>/dev/null || true
-mkdir -p /etc/cfip /var/run/cfip
-
-if ! uci -q get ucitrack.@cfip[0] >/dev/null 2>&1; then
-	uci -q batch <<-EOF
-		add ucitrack cfip
-		set ucitrack.@cfip[-1].init='cfip'
-		commit ucitrack
-	EOF
-fi
-
-/etc/init.d/cfip enable >/dev/null 2>&1 || true
-/etc/init.d/cfip start >/dev/null 2>&1 || true
-/etc/init.d/rpcd reload >/dev/null 2>&1 || true
-
-exit 0
-
-````
-
-## File: Makefile
-````/Makefile
-include $(TOPDIR)/rules.mk
-
-PKG_NAME:=luci-app-cfip
-PKG_VERSION:=1.0.1
-PKG_RELEASE:=1
-PKG_LICENSE:=GPL-3.0-or-later
-PKG_MAINTAINER:=cfip
-
-LUCI_TITLE:=LuCI support for Cloudflare IP Optimizer and GitHub Sync
-LUCI_DEPENDS:=+luci-base +curl +ca-bundle +jshn
-LUCI_PKGARCH:=all
-
-include $(TOPDIR)/feeds/luci/luci.mk
-
-# call BuildPackage - OpenWrt buildroot signature
-
-````
-
 ## File: install.sh
 ````sh
 #!/bin/sh
@@ -2884,1657 +4518,23 @@ echo "Done! Refresh LuCI and open: Services -> CF IP 優選"
 
 ````
 
-## File: tests/test_cfip.sh
-````sh
-#!/bin/sh
-set -eu
-
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TMP_TEST_DIR="/tmp/cfip_test.$$"
-mkdir -p "$TMP_TEST_DIR/bin" "$TMP_TEST_DIR/run" "$TMP_TEST_DIR/etc"
-
-cleanup() {
-	rm -rf "$TMP_TEST_DIR"
-}
-trap cleanup EXIT INT TERM
-
-# Create lightweight OpenWrt UCI/jshn/jsonfilter mocks for host CI testing
-cat > "$TMP_TEST_DIR/bin/uci" <<'EOF'
-#!/bin/sh
-[ "${1:-}" = "-q" ] && shift
-cmd="${1:-}"; shift || true
-arg="${1:-}"; shift || true
-if [ "$cmd" = "get" ] && [ -f "${MOCK_UCI_FILE:-}" ]; then
-	key="${arg#cfip.main.}"
-	awk -F'=' -v k="$key" '$1 == k {
-		v = substr($0, length(k) + 2)
-		gsub(/\\n/, "\n", v)
-		print v
-	}' "$MOCK_UCI_FILE"
-elif [ "$cmd" = "set" ] && [ -n "${MOCK_UCI_FILE:-}" ]; then
-	key="${arg%%=*}"
-	val="${arg#*=}"
-	key="${key#cfip.main.}"
-	esc="$(printf '%s' "$val" | awk '{ gsub(/\r/,""); printf "%s%s", (NR>1?"\\n":""), $0 }')"
-	tmp="${MOCK_UCI_FILE}.tmp.$$"
-	touch "$MOCK_UCI_FILE"
-	awk -F'=' -v k="$key" '$1 != k' "$MOCK_UCI_FILE" > "$tmp"
-	printf '%s=%s\n' "$key" "$esc" >> "$tmp"
-	mv "$tmp" "$MOCK_UCI_FILE"
-elif [ "$cmd" = "commit" ]; then
-	exit 0
-fi
-EOF
-chmod +x "$TMP_TEST_DIR/bin/uci"
-
-cat > "$TMP_TEST_DIR/bin/jsonfilter" <<'EOF'
-#!/bin/sh
-file=""
-expr=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-		-i) file="$2"; shift 2 ;;
-		-e) expr="$2"; shift 2 ;;
-		*) shift ;;
-	esac
-done
-node -e '
-const fs = require("fs");
-const raw = process.argv[1] ? fs.readFileSync(process.argv[1], "utf8") : fs.readFileSync(0, "utf8");
-const obj = JSON.parse(raw);
-const path = process.argv[2].replace(/^@\./, "").split(".");
-let cur = obj;
-for (const p of path) { if (cur && p in cur) cur = cur[p]; else process.exit(1); }
-if (typeof cur === "object") console.log(JSON.stringify(cur));
-else console.log(String(cur));
-' "$file" "$expr"
-EOF
-chmod +x "$TMP_TEST_DIR/bin/jsonfilter"
-
-mkdir -p "$TMP_TEST_DIR/libubox"
-cat > "$TMP_TEST_DIR/libubox/jshn.sh" <<'EOF'
-_JSHN_FILE=""
-json_init() {
-	_JSHN_FILE="/tmp/jshn_mock.$$.js"
-	echo "const root = {}; const stack = [root];" > "$_JSHN_FILE"
-}
-json_add_string() {
-	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+JSON.stringify(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"
-}
-json_add_int() {
-	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+Number(process.argv[2])+";")' "$1" "$2" >> "$_JSHN_FILE"
-}
-json_add_boolean() {
-	node -e 'console.log("stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]="+(process.argv[2]==="1"?"true":"false")+";")' "$1" "$2" >> "$_JSHN_FILE"
-}
-json_add_array() {
-	node -e 'console.log("{ const a=[]; stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]=a; stack.push(a); }")' "$1" >> "$_JSHN_FILE"
-}
-json_close_array() {
-	echo "stack.pop();" >> "$_JSHN_FILE"
-}
-json_add_object() {
-	node -e 'console.log("{ const o={}; if(Array.isArray(stack[stack.length-1])) stack[stack.length-1].push(o); else stack[stack.length-1]["+JSON.stringify(process.argv[1])+"]=o; stack.push(o); }")' "$1" >> "$_JSHN_FILE"
-}
-json_close_object() {
-	echo "stack.pop();" >> "$_JSHN_FILE"
-}
-json_dump() {
-	echo "console.log(JSON.stringify(root));" >> "$_JSHN_FILE"
-	node "$_JSHN_FILE"
-	rm -f "$_JSHN_FILE"
-}
-EOF
-
-export PATH="$TMP_TEST_DIR/bin:$PATH"
-export CFIP_RUN_DIR="$TMP_TEST_DIR/run"
-export CFIP_LOG_FILE="$TMP_TEST_DIR/cfip.log"
-export CFIP_LOCK_DIR="$TMP_TEST_DIR/cfip.lock"
-export MOCK_UCI_FILE="$TMP_TEST_DIR/uci.kv"
-
-sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/common.sh" > "$TMP_TEST_DIR/common.sh"
-sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/probe.sh" > "$TMP_TEST_DIR/probe.sh"
-sed "s|/usr/share/libubox/jshn.sh|$TMP_TEST_DIR/libubox/jshn.sh|g" "$REPO_ROOT/root/usr/libexec/cfip/gh_sync.sh" > "$TMP_TEST_DIR/gh_sync.sh"
-cp "$REPO_ROOT/root/usr/libexec/cfip/sources.sh" "$TMP_TEST_DIR/sources.sh"
-
-# shellcheck disable=SC1091
-. "$TMP_TEST_DIR/common.sh"
-# shellcheck disable=SC1091
-. "$TMP_TEST_DIR/sources.sh"
-# shellcheck disable=SC1091
-. "$TMP_TEST_DIR/probe.sh"
-# shellcheck disable=SC1091
-. "$TMP_TEST_DIR/gh_sync.sh"
-
-# Test 1: Mixed source auto-detection & deduplication
-cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
-#!/bin/sh
-out=""
-prev=""
-for arg in "$@"; do
-	case "$prev" in -o) out="$arg" ;; esac
-	prev="$arg"
-done
-printf '1.0.0.1:443#SG\n104.16.0.0/13\n[2606:4700::1]:443#US\n' > "$out"
-EOF
-chmod +x "$TMP_TEST_DIR/bin/curl"
-
-printf 'include_cf_v4=0\ninclude_cf_v6=0\ncustom_ips=# comment\\n1.1.1.1:443#HK\\n1.1.1.1\\n104.16.0.0/13 # cf\\nhttps://example.com/list.txt # sub\\nbad_entry\n' > "$MOCK_UCI_FILE"
-SRC_OUT="$TMP_TEST_DIR/src.txt"
-if ! cfip_collect_sources "$SRC_OUT"; then
-	echo "FAIL Test 1: cfip_collect_sources returned non-zero"
-	exit 1
-fi
-LINE_COUNT="$(wc -l < "$SRC_OUT" | tr -d ' ')"
-if [ "$LINE_COUNT" != "4" ]; then
-	echo "FAIL Test 1: expected 4 unique sources, got $LINE_COUNT"
-	exit 1
-fi
-echo "PASS Test 1: mixed source auto-detection (IP:PORT, IPv6, CIDR, URL) & deduplication"
-
-# Test 2: Token redaction in logs
-export CFIP_SECRET_TOKEN="super_secret_token_999"
-cfip_log INFO "Uploading with token super_secret_token_999 and github_pat_ABC123XYZ"
-if grep -q "super_secret_token_999" "$CFIP_LOG_FILE" || grep -q "github_pat_ABC123XYZ" "$CFIP_LOG_FILE"; then
-	echo "FAIL Test 2: secret leaked in log!"
-	exit 1
-fi
-echo "PASS Test 2: token redaction"
-
-# Test 3: Circuit breaker
-EXISTING_OUT="$TMP_TEST_DIR/best_ips.txt"
-echo "1.1.1.1" > "$EXISTING_OUT"
-EMPTY_CSV="$TMP_TEST_DIR/empty.csv"
-echo "IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區" > "$EMPTY_CSV"
-if cfip_format_results "$EMPTY_CSV" 10 "ip_only" "$TMP_TEST_DIR/new.txt" "$TMP_TEST_DIR/new.json"; then
-	echo "FAIL Test 3: empty CSV should trigger circuit breaker failure"
-	exit 1
-fi
-echo "PASS Test 3: circuit breaker protects existing output"
-
-# Test 4: Pure AWK Shell Sort (descending speed, ascending latency tie-break)
-VALID_CSV="$TMP_TEST_DIR/valid.csv"
-cat > "$VALID_CSV" <<'EOF'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
-172.64.78.107,4,4,0.00%,217.12,9.34,DUB
-172.64.78.141,4,4,0.00%,231.46,25.93,DUB
-172.64.78.30,4,4,0.00%,263.97,40.61,SIN
-172.64.78.208,4,4,0.00%,173.46,22.59,LAX
-172.64.78.31,4,4,0.00%,190.00,40.61,SIN
-EOF
-if ! cfip_format_results "$VALID_CSV" 5 "ip_comment" "$TMP_TEST_DIR/fmt.txt" "$TMP_TEST_DIR/fmt.json" 1; then
-	echo "FAIL Test 4: cfip_format_results failed on valid CSV"
-	exit 1
-fi
-FIRST_LINE="$(head -n 1 "$TMP_TEST_DIR/fmt.txt")"
-if [ "$FIRST_LINE" != "172.64.78.31#SIN(新加坡):190ms | 40.61 MB/s" ]; then
-	echo "FAIL Test 4: expected 172.64.78.31 ranked 1st, got: $FIRST_LINE"
-	exit 1
-fi
-echo "PASS Test 4: pure AWK Shell Sort strict speed descending sort & tie-breaking"
-
-# Test 5: /24 subnet expansion & deduplicated CSV merge
-EXP_IN="$TMP_TEST_DIR/exp_in.csv"
-cat > "$EXP_IN" <<'EOF'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码
-103.31.4.213,4,4,0.00%,217.17,12.51,ORD
-103.31.4.99,4,4,0.00%,220.00,10.00,ORD
-172.65.90.30,4,4,0.00%,263.97,40.61,SIN
-EOF
-EXP_OUT="$TMP_TEST_DIR/exp_ips.txt"
-cfip_expand_subnets_24 "$EXP_IN" "$EXP_OUT" 0
-if [ "$(wc -l < "$EXP_OUT" | tr -d ' ')" != "508" ]; then
-	echo "FAIL Test 5: expected 508 expanded IPs for two /24 subnets"
-	exit 1
-fi
-echo "PASS Test 5: /24 subnet expansion & deduplication"
-
-# Test 6: Pass 2 and Pass 3 merge (replaces TCP ping latency/colo with Pass 2 true HTTP latency/colo)
-PASS2_RAW="$TMP_TEST_DIR/p2_raw.csv"
-cat > "$PASS2_RAW" <<'EOF'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
-172.64.78.10,4,4,0.00%,148.50,0.00,NRT
-172.64.78.20,4,4,0.00%,152.00,0.00,KIX
-EOF
-PASS3_RAW="$TMP_TEST_DIR/p3_raw.csv"
-cat > "$PASS3_RAW" <<'EOF'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
-172.64.78.10,4,4,0.00%,88.00,42.50,N/A
-172.64.78.20,4,4,0.00%,92.00,31.20,N/A
-EOF
-MERGED_OUT="$TMP_TEST_DIR/p2_p3_merged.csv"
-cfip_merge_pass2_pass3 "$PASS2_RAW" "$PASS3_RAW" "$MERGED_OUT"
-LINE1="$(sed -n '2p' "$MERGED_OUT")"
-if [ "$LINE1" != "172.64.78.10,4,4,0.00%,148.50,42.50,NRT" ]; then
-	echo "FAIL Test 6: expected merged row to have Pass 2 HTTP latency (148.50) + Pass 3 download speed (42.50) + colo (NRT), got: $LINE1"
-	cat "$MERGED_OUT"
-	exit 1
-fi
-echo "PASS Test 6: Pass 2 HTTP latency/colo + Pass 3 download speed seamless merge"
-
-# Test 7: Full 3-Pass Pipeline Execution & Zero-Worker-Hit verification
-THREE_PASS_LOG="$TMP_TEST_DIR/3pass_calls.log"
-: > "$THREE_PASS_LOG"
-export THREE_PASS_LOG
-
-cat > "$TMP_TEST_DIR/bin/curl" <<'EOF'
-#!/bin/sh
-printf '101'
-EOF
-chmod +x "$TMP_TEST_DIR/bin/curl"
-
-MOCK_3PASS_CFST="$TMP_TEST_DIR/bin/mock_3pass_cfst"
-cat > "$MOCK_3PASS_CFST" <<'EOF'
-#!/bin/sh
-out=""
-url=""
-dd="0"
-httping="0"
-prev=""
-for arg in "$@"; do
-	case "$prev" in
-		-o) out="$arg" ;;
-		-url) url="$arg" ;;
-	esac
-	[ "$arg" = "-dd" ] && dd="1"
-	[ "$arg" = "-httping" ] && httping="1"
-	prev="$arg"
-done
-printf '%s|%s|%s\n' "$dd" "$httping" "$url" >> "$THREE_PASS_LOG"
-if [ "$url" = "https://speed.cloudflare.com/__down?bytes=0" ]; then
-	cat > "$out" <<'CSV'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
-172.64.78.10,4,4,0.00%,150.00,0.00,NRT
-172.64.78.20,4,4,0.00%,160.00,0.00,KIX
-CSV
-else
-	cat > "$out" <<'CSV'
-IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地區
-172.64.78.10,4,4,0.00%,90.00,38.50,N/A
-172.64.78.20,4,4,0.00%,95.00,29.80,N/A
-CSV
-fi
-EOF
-chmod +x "$MOCK_3PASS_CFST"
-
-WORKER_URL="https://speed.myworker.com/cfip-secret/200mb.bin"
-cat > "$MOCK_UCI_FILE" <<EOF
-probe_mode=cfst
-cfst_bin=${MOCK_3PASS_CFST}
-direct_connect=0
-auto_expand_24=1
-pass2_delay=0
-httping=1
-colo_mode=blacklist
-cfcolo=HKG,MFM
-auto_switch_speed_url=0
-speed_url_preset=${WORKER_URL}
-verify_domain=https://ws.example.com/ws
-verify_ws=1
-filter_zero_speed=1
-top_n=10
-output_format=ip_comment
-EOF
-
-SRC_T7="$TMP_TEST_DIR/src_t7.txt"
-printf '172.64.78.0/24\n' > "$SRC_T7"
-if ! cfip_run_probe "$SRC_T7" "$TMP_TEST_DIR/t7_out.txt" "$TMP_TEST_DIR/t7_out.json"; then
-	echo "FAIL Test 7: cfip_run_probe 3-pass execution failed"
-	cat "$CFIP_LOG_FILE"
-	exit 1
-fi
-
-CALL1="$(sed -n '1p' "$THREE_PASS_LOG")"
-CALL2="$(sed -n '2p' "$THREE_PASS_LOG")"
-CALL3="$(sed -n '3p' "$THREE_PASS_LOG")"
-
-if [ "$CALL1" != "1|1|https://speed.cloudflare.com/__down?bytes=0" ]; then
-	echo "FAIL Test 7: Pass 1 should query official 0-byte trace, got: $CALL1"
-	exit 1
-fi
-if [ "$CALL2" != "1|1|https://speed.cloudflare.com/__down?bytes=0" ]; then
-	echo "FAIL Test 7: Pass 2 /24 HTTPing should query official 0-byte trace, got: $CALL2"
-	exit 1
-fi
-if [ "$CALL3" != "0|0|${WORKER_URL}" ]; then
-	echo "FAIL Test 7: Pass 3 should be download-only on worker URL with httping=0, got: $CALL3"
-	exit 1
-fi
-
-FINAL_TXT="$(head -n 1 "$TMP_TEST_DIR/t7_out.txt")"
-if [ "$FINAL_TXT" != "172.64.78.10#NRT(東京):150ms | 38.50 MB/s" ]; then
-	echo "FAIL Test 7: expected final output to have Pass 2 HTTP latency (150ms) + Pass 3 speed (38.50 MB/s) + NRT(東京), got: $FINAL_TXT"
-	cat "$TMP_TEST_DIR/t7_out.txt"
-	exit 1
-fi
-echo "PASS Test 7: full 3-Pass pipeline verified (Pass 1 & 2 on CF 0-byte trace, Pass 3 download-only on Worker, accurate HTTP latency merged)"
-
-````
-
-## File: README.md
-````md
-# luci-app-cfip (OpenWrt / ImmortalWrt 25.12+)
-
-專為 **OpenWrt 25.12.6+** 與 **ImmortalWrt 25.12.x**（`apk` 套件系統與現代純 JS LuCI）設計的 Cloudflare 優選 IP 插件。支援混合 IP 源自動識別、強制直連防代理繞過、自訂網域 WebSocket `403` 篩選、定時優選與結果自動推送至 GitHub 倉庫。
-
-> 註：OpenWrt / ImmortalWrt **24.10 及更早版本**使用 `opkg`（`.ipk` 格式），無法直接安裝 `.apk`。
-
----
-
-## 功能特色
-
-- **現代 LuCI 前端**：純 JavaScript (`L.form` / `L.Poll`) + `rpcd` `ubus` 後端，不依賴 `luci-compat`。
-- **強制直連防代理繞過**：
-  - 自動清除代理環境變數、綁定真實 WAN 出口介面（`ubus` 自動偵測或手動指定）。
-  - 以 `cgroupv2 + nftables + ip rule` 僅針對測速進程繞過本機代理插件（OpenClash / Passwall / Passwall2 / HomeProxy / Nikki），不影響 LAN 設備；建立規則前自動冪等清理異常中斷殘留規則。
-  - 針對 `honk` / `dae` 等 eBPF 代理提供 `cfst` / `cfip_curl` 專屬進程名隔離。
-- **雙模式測速、智慧換源與機房篩選**：
-  - **CloudflareST (`cfst`)**：介面一鍵下載/更新（支援 `amd64` / `arm64` / `armv7` / `386`），內建 6 組 GitHub 下載加速鏡像與自定義地址。
-  - **智慧跨源換源重測**：出現下載失敗或配額/限流時，自動依 `-dn` 實際測速缺口計算失敗數量（不誤判未測速的 `0.00` 候選列），跳過同主機來源並先以輕量預檢排除 `403`/`404`/`429`/`5xx` 失效源，再保留 `httping` 與 `cfcolo` 條件重測。
-  - **內建 `curl` 備援模式**：無需外部二進制檔即可透過 `curl --resolve --interface` 測試 TLS TTFB、下載速度並解析 `CF-RAY` 機房。
-  - **HTTPing 與機房對照表**：支援 `-httping` 與 `-cfcolo` 黑/白名單篩選，輸入框旁附設 **`?`** 互動視窗（含 300+ 個全球機房中英文代碼，支援搜尋、點擊勾選與一鍵排除不支援 AI 地區）。
-- **自訂網域 / WebSocket 403 驗證與 `/24` 深度展開**：
-  - 可填入自己的網域或 WebSocket 端點（例如 `https://your.domain.com/ws`），支援兩階段 `/24` 展開優選（第一輪延遲預篩 + 並發 WebSocket 握手驗證，第二輪冷卻後全量測速），自動剔除邊緣回傳 `403` / `5xx` / 超時的不可用 IP（正確認別 `101 Switching Protocols`）。
-  - 可選擇自動將通過驗證的新發現黃金 `/24` 網段去重寫入「自訂 IP 源」。
-- **統一 IP 源管理**：
-  - 勾選官方段時優先從 `https://www.cloudflare.com/ips-v4` / `ips-v6` 即時拉取最新網段（離線自動降級內建備份）。
-  - 單一輸入框自動識別混用的單一 IP、`IP:PORT#備註`、`[IPv6]:PORT#備註`、CIDR 網段與 `http(s)://` 遠端訂閱網址，自動拉取合併去重。
-- **彈性輸出格式**：支援純 IP、完整 CSV，以及帶中文機房標籤格式：`104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s`。
-- **定時自動優選與 GitHub 同步**：
-  - 透過 `crond` 依自訂週期執行，並以輕量 `curl` 呼叫 GitHub Contents REST API（無需安裝 `git`），自動取得檔案 `sha` 並在內容無變化時略過提交。
-  - 下載加速鏡像與 API 上傳反代完全隔離，避免 PAT Token 傳送給第三方公開下載站。
-- **安全與日誌保護**：
-  - UCI 設定檔權限鎖定 `0600`，日誌自動將 Token 遮罩為 `<REDACTED>`。
-  - **熔斷保護**：若無任何有效通過驗證的 IP，保留本地舊名單並中止覆蓋 GitHub。
-  - 底部「運行日誌」支援即時自動捲動至最底、旁附「清空日誌」按鈕，且檔案超過 **5MB** 時自動清空重置。
-
----
-
-## 安裝與升級方式（OpenWrt / ImmortalWrt 25.12+）
-
-### 方式 A：SSH 一鍵全自動安裝與升級（推薦，免手動下載）
-
-在路由器 SSH 執行以下短指令（自動匯入公鑰、強制安裝/升級最新 `.apk` 並清除 `/tmp/` 暫存檔）：
-
-```sh
-wget -qO- "https://raw.githubusercontent.com/sammy0101/luci-app-cfip/main/install.sh" | sh
-```
-
-> 若路由器直連 GitHub 下載較慢，可改用鏡像加速版：
-> ```sh
-> M="https://ghfast.top/"
-> wget -qO- "${M}https://raw.githubusercontent.com/sammy0101/luci-app-cfip/main/install.sh" | MIRROR="$M" sh
-> ```
-
----
-
-### 方式 B：LuCI 網頁「上傳套件」直接安裝
-
-> 導入一次簽名公鑰後，未來升級新版 `.apk` 皆可直接在 **LuCI → 系統 → 軟體套件 → 上傳套件** 安裝，不再出現 `UNTRUSTED signature` 錯誤。
-
-#### 1. 在路由器 SSH 導入簽名公鑰（僅需執行一次）
-
-```sh
-mkdir -p /etc/apk/keys
-wget -O /etc/apk/keys/luci-app-cfip.pem "https://github.com/sammy0101/luci-app-cfip/releases/latest/download/luci-app-cfip.pem"
-echo '/etc/apk/keys/luci-app-cfip.pem' >> /etc/sysupgrade.conf
-```
-
-#### 2. LuCI 網頁直接安裝
-
-1. 前往 [sammy0101/luci-app-cfip Releases](https://github.com/sammy0101/luci-app-cfip/releases) 下載最新 `luci-app-cfip-*.apk`。
-2. 進入 OpenWrt LuCI：**系統 → 軟體套件 → 上傳套件**，選擇 `.apk` 上傳並安裝。
-3. 重新整理瀏覽器（若升級後沒看到新欄位，按 `F12` → Network 勾選 `Disable cache` 後按 `F5`，或使用無痕視窗），即可於 **服務 → CF IP 優選** 開啟介面。
-
----
-
-### 方式 C：手動上傳 `/tmp/` 後 SSH 安裝（免導入公鑰）
-
-上傳 `.apk` 至路由器 `/tmp/` 後執行（安裝成功後自動刪除 `/tmp/` 暫存檔）：
-
-```sh
-apk update && apk add --force-reinstall --allow-untrusted /tmp/luci-app-cfip-*.apk && rm -f /tmp/luci-app-cfip-*.apk && /etc/init.d/rpcd reload
-```
-
----
-
-## 代理插件直連相容設定
-
-- **OpenClash / Passwall / Passwall2 / HomeProxy / Nikki（`nftables` 類）**：保持本插件「強制直連測速」與「cgroupv2 + nftables 代理鏈旁路」開啟即可自動繞過（若日誌提示缺乏核心模組，請執行 `apk update && apk add kmod-nft-socket`）。
-- **`honk` / `dae`（eBPF 內核層透明代理）**：因 eBPF 攔截位置早於 `nftables`，請在 `honk` / `dae` 的 `routing { ... }` 規則**最上方**加入以下一行，精準放行測速進程直連（不影響 LAN 與系統其他 `curl` 流量）：
-
-```text
-pname(cfst, cfip_curl) -> direct(must)
-```
-
----
-
-## GitHub 同步 Token 權限設定
-
-### 推薦：Fine-grained personal access tokens（最小權限）
-1. **Repository access**：選 `Only select repositories` → 僅授權存放優選 IP 的目標倉庫。
-2. **Permissions → Repository permissions**：將 **`Contents`** 設為 **`Read and write`**（其餘保持 `No access`）。
-
-### 相容：Tokens (classic)
-- **目標倉庫為公開（Public）**：只勾選 `repo` 底下的 **`public_repo`**。
-- **目標倉庫為私人（Private）**：勾選最上方主框 **`repo`**。
-
----
-
-## 解除安裝
-
-```sh
-apk del luci-app-cfip
-```
-
----
-
-## 維護者發版與簽章設定
-
-1. 生成一次 ECDSA P-256 私鑰：
-   ```sh
-   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out cfip-private.pem
-   ```
-2. 前往 [sammy0101/luci-app-cfip Secrets 設定](https://github.com/sammy0101/luci-app-cfip/settings/secrets/actions) → **New repository secret**，建立名為 `APK_SIGN_KEY` 的 Secret 並貼上私鑰完整內容。
-3. 前往 GitHub **Actions → Build & Test luci-app-cfip → Run workflow**：
-   - 勾選 `Publish GitHub Release after build`，並於 `release_tag` 填入遞增版號（例如 `v1.0.10`），CI 會自動同步更新 `PKG_VERSION`、執行 23 項單元測試、編譯並簽章 `.apk`、連同 `luci-app-cfip.pem` 一併發佈至 Release。
-
----
-
-## 開發與測試
-
-```sh
-dash tests/test_cfip.sh
-```
-
-````
-
-## File: .github/workflows/combine-code.yml
-````yml
-name: Generate All Codebase to MD
-
-on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'combined_project_code.md' # 避免此檔案自身更新引發無限循環
-  workflow_dispatch: # 支援在 GitHub 網頁上手動觸發執行
-
-permissions:
-  contents: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Combine All Files into MD
-        run: |
-          OUT_FILE="combined_project_code.md"
-          echo "# Complete Project Codebase" > "$OUT_FILE"
-          echo "Generated on: $(date)" >> "$OUT_FILE"
-          echo "" >> "$OUT_FILE"
-
-          # 遍歷專案內的所有檔案，排除依賴、Git 歷史、打包產物及二進位檔案
-          find . -type f \
-            -not -path "*/node_modules/*" \
-            -not -path "*/.git/*" \
-            -not -path "*/dist/*" \
-            -not -name "package-lock.json" \
-            -not -name "yarn.lock" \
-            -not -name "pnpm-lock.yaml" \
-            -not -name "$OUT_FILE" \
-            -not -name "*.png" \
-            -not -name "*.jpg" \
-            -not -name "*.jpeg" \
-            -not -name "*.gif" \
-            -not -name "*.ico" \
-            -not -name "*.woff*" \
-            -not -name "*.ttf" | while read -r file; do
-              
-              # 取得相對路徑與副檔名
-              rel_path="${file#./}"
-              ext="${file##*.}"
-              
-              # 如果無副檔名，清除變數避免格式混亂
-              if [ "$ext" = "$rel_path" ]; then
-                ext=""
-              fi
-              
-              # 寫入檔案標題
-              echo "## File: $rel_path" >> "$OUT_FILE"
-              # 使用四個反單引號（````）包裹，防止內部程式碼的三個反單引號造成排版衝突
-              echo "\`\`\`\`$ext" >> "$OUT_FILE"
-              cat "$file" >> "$OUT_FILE"
-              echo "" >> "$OUT_FILE"
-              echo "\`\`\`\`" >> "$OUT_FILE"
-              echo "" >> "$OUT_FILE"
-          done
-
-      - name: Commit and Push changes
-        run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add combined_project_code.md
-          
-          if git diff --staged --quiet; then
-            echo "No changes in codebase."
-          else
-            git commit -m "docs: auto-generate complete codebase [skip ci]"
-            git push origin main
-          fi
-
-````
-
-## File: .github/workflows/ci.yml
-````yml
-name: Build & Test luci-app-cfip
-
-on:
-  workflow_dispatch:
-    inputs:
-      publish_release:
-        description: "Publish GitHub Release after build"
-        required: false
-        type: boolean
-        default: false
-      release_tag:
-        description: "Release tag (e.g. v1.0.2; leave empty to use Makefile PKG_VERSION)"
-        required: false
-        type: string
-        default: ""
-
-permissions:
-  contents: write
-
-env:
-  OPENWRT_VERSION: "25.12.6"
-  OPENWRT_TARGET: "x86"
-  OPENWRT_SUBTARGET: "64"
-  PKG_NAME: "luci-app-cfip"
-
-jobs:
-  lint-and-test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install lint and test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck jq nodejs dash
-
-      - name: Validate JSON files (menu.d & acl.d)
-        run: |
-          jq empty root/usr/share/luci/menu.d/luci-app-cfip.json
-          jq empty root/usr/share/rpcd/acl.d/luci-app-cfip.json
-
-      - name: Syntax check LuCI JS view
-        run: |
-          node --check htdocs/luci-static/resources/view/cfip/main.js
-
-      - name: Syntax check and lint shell scripts
-        run: |
-          for f in install.sh root/etc/init.d/cfip root/etc/uci-defaults/99_cfip root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh; do
-            echo "Checking $f"
-            dash -n "$f"
-          done
-          shellcheck -s dash install.sh root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh
-
-      - name: Run unit and circuit-breaker tests
-        run: |
-          dash tests/test_cfip.sh
-
-  build-apk:
-    needs: lint-and-test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          path: src-repo
-
-      - name: Install OpenWrt SDK prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib \
-            gettext git libncurses5-dev libssl-dev python3-setuptools rsync swig \
-            unzip zlib1g-dev file wget zstd jq openssl
-
-      - name: Download and verify OpenWrt 25.12.6 x86/64 SDK
-        run: |
-          BASE_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${OPENWRT_TARGET}/${OPENWRT_SUBTARGET}"
-          curl -fsSL "${BASE_URL}/sha256sums" -o sha256sums
-          SDK_TAR=$(awk '/openwrt-sdk-.*-x86-64.*\.(tar\.zst|tar\.xz)$/{print $2; exit}' sha256sums | sed 's/^\*//')
-          if [ -z "$SDK_TAR" ]; then
-            echo "Failed to resolve SDK filename from sha256sums"
-            exit 1
-          fi
-          echo "Resolved SDK: ${SDK_TAR}"
-          EXPECTED_SHA=$(awk -v f="${SDK_TAR}" '$2 == f || $2 == "*" f {print $1; exit}' sha256sums)
-          if [ -z "$EXPECTED_SHA" ]; then
-            echo "Failed to resolve SHA256 for ${SDK_TAR}"
-            exit 1
-          fi
-          curl -fsSL "${BASE_URL}/${SDK_TAR}" -o "${SDK_TAR}"
-          echo "${EXPECTED_SHA}  ${SDK_TAR}" | sha256sum -c -
-          mkdir -p openwrt-sdk
-          tar -xf "${SDK_TAR}" -C openwrt-sdk --strip-components=1
-          rm -f "${SDK_TAR}"
-
-      - name: Configure feeds and stage luci-app-cfip
-        env:
-          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          cd openwrt-sdk
-          ./scripts/feeds update base packages luci
-          ./scripts/feeds install -a
-          mkdir -p "package/${PKG_NAME}"
-          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' --exclude='install.sh' ../src-repo/ "package/${PKG_NAME}/"
-          RAW_TAG="${INPUT_RELEASE_TAG}"
-          if [ -z "$RAW_TAG" ] && [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
-            RAW_TAG="${GITHUB_REF#refs/tags/}"
-          fi
-          if [ -n "$RAW_TAG" ]; then
-            BUILD_VER="${RAW_TAG#v}"
-            if ! printf '%s' "$BUILD_VER" | grep -Eq '^[0-9]+(\.[0-9]+)*(-r[0-9]+)?$'; then
-              echo "ERROR: Invalid version from tag '$RAW_TAG'"
-              exit 1
-            fi
-            BUILD_VER="${BUILD_VER%%-r*}"
-            sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${BUILD_VER}/" "package/${PKG_NAME}/Makefile"
-          fi
-          FINAL_VER=$(awk -F':=' '/^PKG_VERSION:=/{print $2; exit}' "package/${PKG_NAME}/Makefile")
-          echo "RESOLVED_TAG=v${FINAL_VER}" >> "$GITHUB_ENV"
-          echo "Building package version: ${FINAL_VER}"
-          chmod +x "package/${PKG_NAME}/root/etc/init.d/cfip"
-          chmod +x "package/${PKG_NAME}/root/etc/uci-defaults/99_cfip"
-          chmod +x "package/${PKG_NAME}/root/usr/libexec/rpcd/luci.cfip"
-          chmod +x "package/${PKG_NAME}/root/usr/libexec/cfip/"*.sh
-
-      - name: Build APK package
-        run: |
-          cd openwrt-sdk
-          cat > .config <<EOF
-          CONFIG_ALL_NONSHARED=n
-          CONFIG_ALL_KMODS=n
-          CONFIG_ALL=n
-          CONFIG_AUTOREMOVE=n
-          CONFIG_PACKAGE_${PKG_NAME}=m
-          EOF
-          make defconfig
-          make "package/${PKG_NAME}/compile" -j"$(nproc)" V=s
-          mkdir -p ../dist
-          find bin/ -type f \( -name "${PKG_NAME}*.apk" -o -name "${PKG_NAME}*.ipk" \) -exec cp -v {} ../dist/ \;
-          ls -la ../dist/
-          if ! ls ../dist/${PKG_NAME}*.apk >/dev/null 2>&1; then
-            echo "ERROR: No .apk package produced!"
-            exit 1
-          fi
-
-      - name: Sign APK package with OpenWrt apk adbsign
-        env:
-          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
-        run: |
-          APK_BIN="$(pwd)/openwrt-sdk/staging_dir/host/bin/apk"
-          if [ ! -x "$APK_BIN" ]; then
-            echo "ERROR: host apk tool not found at $APK_BIN"
-            exit 1
-          fi
-          KEY_DIR="$(pwd)/sign_keys"
-          PUB_DIR="$(pwd)/pub_keys"
-          mkdir -p "$KEY_DIR" "$PUB_DIR"
-          chmod 0700 "$KEY_DIR"
-          if [ -n "$APK_SIGN_KEY" ]; then
-            printf '%s\n' "$APK_SIGN_KEY" > "${KEY_DIR}/private.pem"
-            echo "Using persistent APK_SIGN_KEY from GitHub Secrets"
-          else
-            echo "WARNING: secrets.APK_SIGN_KEY is not set; generating ephemeral keypair for this build"
-            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "${KEY_DIR}/private.pem"
-          fi
-          chmod 0600 "${KEY_DIR}/private.pem"
-          openssl pkey -in "${KEY_DIR}/private.pem" -pubout -out "${PUB_DIR}/luci-app-cfip.pem"
-          cp "${PUB_DIR}/luci-app-cfip.pem" dist/luci-app-cfip.pem
-          for pkg in dist/${PKG_NAME}*.apk; do
-            echo "Signing $pkg..."
-            "$APK_BIN" adbsign --allow-untrusted --sign-key "${KEY_DIR}/private.pem" "$pkg"
-            VERIFY_OUT="$("$APK_BIN" verify --keys-dir "$PUB_DIR" "$pkg" 2>&1)"
-            echo "$VERIFY_OUT"
-            if printf '%s' "$VERIFY_OUT" | grep -qiE 'UNTRUSTED|ERROR|bad signature'; then
-              echo "ERROR: Signature verification failed for $pkg"
-              exit 1
-            fi
-          done
-          rm -rf "$KEY_DIR"
-
-      - name: Upload APK & Public Key Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: luci-app-cfip-openwrt-25.12.6
-          path: dist/*
-
-      - name: Publish GitHub Release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_release }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || env.RESOLVED_TAG }}
-          files: dist/*
-          generate_release_notes: true
-
-````
-
-## File: GLOSSARY.md
-````md
-# Domain Glossary (`luci-app-cfip`)
-
-| 術語 (Term) | 定義 (Definition) | 對應檔案 / UCI 鍵名 |
-| :--- | :--- | :--- |
-| **IP Source (IP 源)** | 提供候選 Cloudflare IP / CIDR 的來源（內建官方 IPv4/IPv6 段、本地自訂文字清單、遠端 HTTP/HTTPS 訂閱 URL）。 | `/usr/libexec/cfip/sources.sh`, `cfip.main.custom_ips`, `cfip.main.source_urls` |
-| **Probe Engine (測速引擎)** | 執行延遲測試與下載頻寬篩選的核心模組，支援 `CloudflareST (cfst)` 與內建 `curl` 降級模式。 | `/usr/libexec/cfip/probe.sh`, `cfip.main.probe_mode` |
-| **Best IP List (優選清單)** | 依延遲與速度排序並截取前 `top_n` 筆有效 IP 後生成的最終產物。 | `/etc/cfip/best_ips.txt`, `/var/run/cfip/results.json` |
-| **Circuit Breaker (熔斷保護)** | 當優選結果為 0 筆有效 IP 時，保留舊有清單並中止 GitHub 遠端覆蓋的安全機制。 | `/usr/libexec/cfip/run.sh` |
-| **GitHub Sync (遠端同步)** | 透過 GitHub REST Contents API（含遠端 `sha` 查詢與差異略過）將優選清單推送至指定倉庫分支。 | `/usr/libexec/cfip/gh_sync.sh` |
-| **APK Package (25.12 套件)** | 符合 OpenWrt 25.12+ `apk-tools v3` 規範的可安裝套件檔。 | `luci-app-cfip-*.apk` |
-
-````
-
-## File: htdocs/luci-static/resources/view/cfip/main.js
-````js
-'use strict';
-'require view';
-'require form';
-'require uci';
-'require rpc';
-'require ui';
-'require poll';
-
-var callGetStatus = rpc.declare({
-	object: 'luci.cfip',
-	method: 'get_status',
-	expect: {}
-});
-
-var callGetResults = rpc.declare({
-	object: 'luci.cfip',
-	method: 'get_results',
-	expect: {}
-});
-
-var callGetLog = rpc.declare({
-	object: 'luci.cfip',
-	method: 'get_log',
-	expect: {}
-});
-
-var callRunNow = rpc.declare({
-	object: 'luci.cfip',
-	method: 'run_now',
-	expect: {}
-});
-
-var callStopNow = rpc.declare({
-	object: 'luci.cfip',
-	method: 'stop_now',
-	expect: {}
-});
-
-var callSyncGithub = rpc.declare({
-	object: 'luci.cfip',
-	method: 'sync_github',
-	expect: {}
-});
-
-var callDownloadCfst = rpc.declare({
-	object: 'luci.cfip',
-	method: 'download_cfst',
-	params: ['arch'],
-	expect: {}
-});
-
-var callClearLog = rpc.declare({
-	object: 'luci.cfip',
-	method: 'clear_log',
-	expect: {}
-});
-
-var AI_UNSUPPORTED_COLOS = [
-	'HKG', 'MFM', 'DME', 'LED', 'MSQ',
-	'PKX', 'SHA', 'CAN', 'SZX', 'FUO', 'FOC', 'HAK', 'SJW', 'TNA', 'TAO',
-	'KHN', 'KWE', 'HGH', 'CZX', 'KMG', 'CGO', 'TYN', 'CSX', 'DLC', 'CKG',
-	'XFN', 'JXG', 'XIY', 'TEN', 'HYN', 'ACX', 'LYA', 'AVA', 'LHW', 'WUH', 'CGD'
-];
-
-var COLO_GROUPS = [
-	{
-		region: '亞太地區（含台灣/日本/韓國/東南亞/南亞/港澳/中國大陸）',
-		items: [
-			['HKG', '香港'], ['MFM', '澳門'], ['TPE', '台北'], ['KHH', '高雄'],
-			['NRT', '東京'], ['KIX', '大阪'], ['FUK', '福岡'], ['OKA', '沖繩'],
-			['ICN', '首爾'], ['SIN', '新加坡'], ['KUL', '吉隆坡'], ['JHB', '新山'],
-			['KCH', '古晉'], ['BKK', '曼谷'], ['CNX', '清邁'], ['URT', '素叻他尼'],
-			['MNL', '馬尼拉'], ['CEB', '宿霧'], ['CRK', '克拉克'], ['CGY', '卡加延德奧羅'],
-			['CGK', '雅加達'], ['DPS', '峇里島'], ['JOG', '日惹'], ['MLG', '瑪琅'],
-			['HAN', '河內'], ['SGN', '胡志明市'], ['DAD', '峴港'], ['PNH', '金邊'],
-			['VTE', '永珍'], ['BWN', '斯里巴加灣'], ['GUM', '關島'], ['ULN', '烏蘭巴托'],
-			['DEL', '新德里'], ['BOM', '孟買'], ['BLR', '班加羅爾'], ['MAA', '清奈'],
-			['HYD', '海得拉巴'], ['CCU', '加爾各答'], ['AMD', '艾哈邁達巴德'], ['PNQ', '浦那'],
-			['COK', '柯枝'], ['CNN', '坎努爾'], ['CJB', '哥印拜陀'], ['IXC', '昌迪加爾'],
-			['JAI', '齋浦爾'], ['LKO', '勒克瑙'], ['PAT', '巴特那'], ['BBI', '布巴內什瓦爾'],
-			['AGR', '阿格拉'], ['KNU', '坎普爾'], ['NAG', '那格浦爾'], ['BDQ', '巴羅達'],
-			['UDR', '烏代浦'], ['AIP', '賈朗達爾'], ['LUH', '盧迪亞納'], ['JRG', '桑巴爾普爾'],
-			['TEZ', '提茲普爾'], ['DAC', '達卡'], ['CGP', '吉大港'], ['CMB', '可倫坡'],
-			['MLE', '馬列'], ['KTM', '加德滿都'], ['PBH', '廷布'], ['ISB', '伊斯蘭馬巴德'],
-			['KHI', '喀拉蚩'], ['LHE', '拉合爾'], ['NQZ', '阿斯塔納'], ['FRU', '比什凱克'],
-			['DYU', '杜尚別'], ['PKX', '北京'], ['SHA', '上海'], ['CAN', '廣州'],
-			['SZX', '深圳'], ['FUO', '佛山'], ['FOC', '福州'], ['HAK', '海口'],
-			['SJW', '衡水'], ['TNA', '濟南'], ['TAO', '青島'], ['KHN', '南昌'],
-			['KWE', '貴陽'], ['HGH', '紹興'], ['CZX', '常州'], ['KMG', '昆明'],
-			['CGO', '鄭州'], ['TYN', '陽泉'], ['CSX', '長沙'], ['DLC', '大連'],
-			['CKG', '重慶'], ['XFN', '襄陽'], ['JXG', '嘉興'], ['XIY', '寶雞'],
-			['TEN', '銅仁'], ['HYN', '台州'], ['ACX', '興義'], ['LYA', '洛陽'],
-			['AVA', '安順'], ['LHW', '蘭州'], ['WUH', '武漢'], ['CGD', '常德']
-		]
-	},
-	{
-		region: '北美洲（美國/加拿大/墨西哥/加勒比）',
-		items: [
-			['SJC', '聖荷西'], ['LAX', '洛杉磯'], ['SFO', '舊金山'], ['SMF', '沙加緬度'],
-			['SAN', '聖地牙哥'], ['SEA', '西雅圖'], ['PDX', '波特蘭'], ['LAS', '拉斯維加斯'],
-			['PHX', '鳳凰城'], ['DEN', '丹佛'], ['SLC', '鹽湖城'], ['ABQ', '阿爾伯克基'],
-			['HNL', '檀香山'], ['ANC', '安克拉治'], ['ORD', '芝加哥'], ['DFW', '達拉斯'],
-			['IAH', '休士頓'], ['AUS', '奧斯汀'], ['SAT', '聖安東尼奧'], ['OKC', '奧克拉荷馬市'],
-			['MCI', '堪薩斯城'], ['STL', '聖路易斯'], ['OMA', '奧馬哈'], ['MSP', '明尼阿波利斯'],
-			['FSD', '蘇福爾斯'], ['MEM', '孟菲斯'], ['BNA', '納許維爾'], ['IAD', '華盛頓'],
-			['EWR', '紐瓦克'], ['JFK', '紐約'], ['BOS', '波士頓'], ['PHL', '費城'],
-			['PIT', '匹茲堡'], ['CLE', '克里夫蘭'], ['CMH', '哥倫布'], ['CVG', '辛辛那提'],
-			['DTW', '底特律'], ['IND', '印第安納波利斯'], ['CLT', '夏洛特'], ['RDU', '羅利達勒姆'],
-			['ATL', '亞特蘭大'], ['MIA', '邁阿密'], ['TPA', '坦帕'], ['JAX', '傑克遜維爾'],
-			['TLH', '塔拉哈西'], ['BGR', '班戈'], ['ORF', '諾福克'], ['RIC', '里奇蒙'],
-			['YYZ', '多倫多'], ['YUL', '蒙特婁'], ['YVR', '溫哥華'], ['YYC', '卡加利'],
-			['YWG', '溫尼伯'], ['YXE', '薩斯卡通'], ['YHZ', '哈利法克斯'], ['MEX', '墨西哥城'],
-			['GDL', '瓜達拉哈拉'], ['QRO', '克雷塔羅'], ['MTY', '蒙特雷'], ['GUA', '瓜地馬拉市'],
-			['SJU', '聖胡安'], ['KIN', '京斯敦'], ['SDQ', '聖多明哥'], ['STI', '聖地牙哥(多)'],
-			['BGI', '布里奇敦']
-		]
-	},
-	{
-		region: '歐洲地區（含西歐/北歐/東歐/俄/白俄）',
-		items: [
-			['LHR', '倫敦'], ['MAN', '曼徹斯特'], ['DUB', '都柏林'], ['AMS', '阿姆斯特丹'],
-			['BRU', '布魯塞爾'], ['LUX', '盧森堡'], ['CDG', '巴黎'], ['LYS', '里昂'],
-			['MRS', '馬賽'], ['BOD', '波爾多'], ['FRA', '法蘭克福'], ['MUC', '慕尼黑'],
-			['DUS', '杜塞道夫'], ['TXL', '柏林'], ['HAM', '漢堡'], ['STR', '斯圖加特'],
-			['ZRH', '蘇黎世'], ['GVA', '日內瓦'], ['VIE', '維也納'], ['BTS', '布拉提斯拉瓦'],
-			['PRG', '布拉格'], ['WAW', '華沙'], ['WRO', '弗羅茨瓦夫'], ['BUD', '布達佩斯'],
-			['OTP', '布加勒斯特'], ['SOF', '索菲亞'], ['BEG', '貝爾格萊德'], ['ZAG', '薩格勒布'],
-			['LJU', '盧比安納'], ['SKP', '斯科普里'], ['TIA', '地拉那'], ['PRN', '普里斯提納'],
-			['ATH', '雅典'], ['SKG', '塞薩洛尼基'], ['MAD', '馬德里'], ['BCN', '巴塞隆納'],
-			['LIS', '里斯本'], ['MXP', '米蘭'], ['FCO', '羅馬'], ['PMO', '巴勒莫'],
-			['MLA', '瓦萊塔'], ['LCA', '尼科西亞'], ['CPH', '哥本哈根'], ['ARN', '斯德哥爾摩'],
-			['GOT', '哥德堡'], ['OSL', '奧斯陸'], ['HEL', '赫爾辛基'], ['KEF', '雷克雅維克'],
-			['TLL', '塔林'], ['RIX', '里加'], ['VNO', '維爾紐斯'], ['KBP', '基輔'],
-			['KIV', '基希涅夫'], ['IST', '伊斯坦堡'], ['ADB', '伊茲密爾'], ['TBS', '第比利斯'],
-			['ALA', '阿拉木圖'], ['AKX', '阿克托貝'], ['DME', '莫斯科'], ['LED', '聖彼得堡'],
-			['MSQ', '明斯克']
-		]
-	},
-	{
-		region: '拉丁美洲與加勒比',
-		items: [
-			['GRU', '聖保羅'], ['GIG', '里約熱內盧'], ['VCP', '坎皮納斯'], ['BSB', '巴西利亞'],
-			['CNF', '貝洛奧里藏特'], ['CWB', '庫里提巴'], ['POA', '阿雷格里港'], ['FLN', '弗洛里亞諾波利斯'],
-			['FOR', '福塔雷薩'], ['REC', '勒西菲'], ['SSA', '薩爾瓦多'], ['BEL', '貝倫'],
-			['MAO', '馬瑙斯'], ['GYN', '戈亞尼亞'], ['VIX', '維多利亞'], ['CGB', '庫亞巴'],
-			['PMW', '帕爾馬斯'], ['UDI', '烏貝蘭迪亞'], ['RAO', '里貝朗普雷圖'], ['SJP', '聖若澤杜里奧普雷圖'],
-			['SJK', '聖若澤杜斯坎普斯'], ['SOD', '索羅卡巴'], ['QWJ', '亞美利加納'], ['ARU', '阿拉薩圖巴'],
-			['CFC', '卡薩多爾'], ['XAP', '沙佩科'], ['JOI', '若因維利'], ['NVT', '廷博'],
-			['JDO', '北茹阿澤魯'], ['CAW', '坎普斯'], ['EZE', '布宜諾斯艾利斯'], ['COR', '哥多華'],
-			['NQN', '內烏肯'], ['SCL', '聖地牙哥(智)'], ['ARI', '阿里卡'], ['ASU', '亞松森'],
-			['BOG', '波哥大'], ['MDE', '麥德林'], ['CLO', '卡利'], ['BAQ', '巴蘭基亞'],
-			['LIM', '利馬'], ['UIO', '基多'], ['GYE', '瓜亞基爾'], ['LPB', '拉巴斯'],
-			['PTY', '巴拿馬城'], ['SJO', '聖荷西(哥)'], ['TGU', '德古西加巴'], ['SAP', '聖佩德羅蘇拉'],
-			['GEO', '喬治敦'], ['PBM', '帕拉馬里博'], ['POS', '西班牙港'], ['GND', '聖喬治']
-		]
-	},
-	{
-		region: '中東地區',
-		items: [
-			['DXB', '杜拜'], ['DOH', '杜哈'], ['BAH', '麥納瑪'], ['KWI', '科威特城'],
-			['MCT', '馬斯喀特'], ['DMM', '達曼'], ['RUH', '利雅德'], ['JED', '吉達'],
-			['AMM', '安曼'], ['BEY', '貝魯特'], ['TLV', '特拉維夫'], ['HFA', '海法'],
-			['ZDM', '拉馬拉'], ['BGW', '巴格達'], ['BSR', '巴斯拉'], ['EBL', '艾比爾'],
-			['ISU', '蘇萊曼尼亞'], ['NJF', '納傑夫'], ['XNH', '納西里耶'], ['GYD', '巴庫'],
-			['LLK', '阿斯塔拉'], ['EVN', '葉里溫']
-		]
-	},
-	{
-		region: '非洲地區',
-		items: [
-			['JNB', '約翰尼斯堡'], ['CPT', '開普敦'], ['DUR', '德班'], ['GBE', '嘉柏隆里'],
-			['WDH', '溫荷克'], ['HRE', '哈拉雷'], ['MPM', '馬布多'], ['LUN', '路沙卡'],
-			['LLW', '里朗威'], ['TNR', '安塔那那利佛'], ['MRU', '路易港'], ['RUN', '聖但尼'],
-			['NBO', '奈洛比'], ['MBA', '蒙巴薩'], ['DAR', '三蘭港'], ['KGL', '吉佳利'],
-			['EBB', '坎帕拉'], ['ADD', '阿迪斯阿貝巴'], ['JIB', '吉布地'], ['CAI', '開羅'],
-			['ALG', '阿爾及爾'], ['ORN', '瓦赫蘭'], ['AAE', '安納巴'], ['CZL', '君士坦丁'],
-			['TUN', '突尼斯'], ['ACC', '阿克拉'], ['LOS', '拉哥斯'], ['DKR', '達卡'],
-			['ABJ', '阿比讓'], ['ASK', '雅穆蘇克羅'], ['OUA', '瓦加杜古'], ['DLA', '杜阿拉'],
-			['FIH', '金夏沙'], ['LAD', '羅安達']
-		]
-	},
-	{
-		region: '大洋洲',
-		items: [
-			['SYD', '雪梨'], ['MEL', '墨爾本'], ['BNE', '布里斯本'], ['PER', '伯斯'],
-			['ADL', '阿德萊德'], ['CBR', '坎培拉'], ['HBA', '荷巴特'], ['AKL', '奧克蘭'],
-			['CHC', '基督城'], ['SUV', '蘇瓦'], ['PPT', '大溪地'], ['NOU', '努美阿']
-		]
-	}
-];
-
-function getAllSupportedAiColos() {
-	var all = [];
-	COLO_GROUPS.forEach(function(grp) {
-		grp.items.forEach(function(pair) {
-			if (AI_UNSUPPORTED_COLOS.indexOf(pair[0]) === -1 && all.indexOf(pair[0]) === -1)
-				all.push(pair[0]);
-		});
-	});
-	return all;
-}
-
-function parseColoList(val) {
-	return String(val || '')
-		.toUpperCase()
-		.split(',')
-		.map(function(s) { return s.replace(/[^A-Z]/g, ''); })
-		.filter(function(s) { return s.length > 0; });
-}
-
-function setInputValue(inputEl, newVal) {
-	if (!inputEl)
-		return;
-	inputEl.value = newVal;
-	inputEl.dispatchEvent(new Event('input', { bubbles: true }));
-	inputEl.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
-function getCurrentColoMode() {
-	var el = document.getElementById('widget.cbid.cfip.main.colo_mode');
-	if (el && el.value)
-		return el.value;
-	return uci.get('cfip', 'main', 'colo_mode') || 'blacklist';
-}
-
-function showColoModal(inputEl) {
-	var mode = getCurrentColoMode();
-	var isBlacklist = (mode === 'blacklist');
-	var badgeEls = [];
-	var groupContainers = [];
-
-	function refreshBadges() {
-		var selected = parseColoList(inputEl ? inputEl.value : '');
-		badgeEls.forEach(function(entry) {
-			var active = selected.indexOf(entry.code) !== -1;
-			entry.btn.style.background = active ? (isBlacklist ? '#c82333' : '#0069d9') : '';
-			entry.btn.style.color = active ? '#fff' : '';
-			entry.btn.style.borderColor = active ? (isBlacklist ? '#bd2130' : '#0062cc') : '#555';
-		});
-	}
-
-	var searchInput = E('input', {
-		'type': 'text',
-		'class': 'cbi-input-text',
-		'style': 'width:100%; box-sizing:border-box; margin-bottom:10px;',
-		'placeholder': _('搜尋機房代碼或城市名稱（例如 NRT、東京、HKG、倫敦）...'),
-		'input': function() {
-			var q = String(searchInput.value || '').trim().toUpperCase();
-			groupContainers.forEach(function(gc) {
-				var visibleCount = 0;
-				gc.items.forEach(function(item) {
-					var match = !q || item.searchKey.indexOf(q) !== -1;
-					item.btn.style.display = match ? '' : 'none';
-					if (match)
-						visibleCount++;
-				});
-				gc.el.style.display = (visibleCount > 0) ? '' : 'none';
-			});
-		}
-	});
-
-	var groupNodes = COLO_GROUPS.map(function(grp) {
-		var itemRefs = [];
-		var btns = grp.items.map(function(pair) {
-			var code = pair[0];
-			var city = pair[1];
-			var label = code + ' ' + city;
-			var btn = E('button', {
-				'type': 'button',
-				'class': 'btn cbi-button',
-				'style': 'margin:0; padding:5px 10px; font-size:13px; line-height:1.4; border:1px solid #555; transition:none; transform:none; box-shadow:none;',
-				'click': function() {
-					var list = parseColoList(inputEl ? inputEl.value : '');
-					var idx = list.indexOf(code);
-					if (idx === -1)
-						list.push(code);
-					else
-						list.splice(idx, 1);
-					setInputValue(inputEl, list.join(','));
-					refreshBadges();
-				}
-			}, label);
-			badgeEls.push({ code: code, btn: btn });
-			itemRefs.push({ btn: btn, searchKey: label.toUpperCase() });
-			return btn;
-		});
-
-		var grpDiv = E('div', { 'style': 'margin-bottom:14px;' }, [
-			E('h4', { 'style': 'margin:6px 0 8px 0;' }, _(grp.region) + ' (' + grp.items.length + ')'),
-			E('div', { 'style': 'display:flex; flex-wrap:wrap; gap:6px;' }, btns)
-		]);
-		groupContainers.push({ el: grpDiv, items: itemRefs });
-		return grpDiv;
-	});
-
-	refreshBadges();
-
-	var quickBtns = [];
-	if (isBlacklist) {
-		quickBtns.push(E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-negative',
-			'click': function() {
-				setInputValue(inputEl, AI_UNSUPPORTED_COLOS.join(','));
-				refreshBadges();
-			}
-		}, _('一鍵排除不支援 AI 地區 (港/澳/中/俄/白)')));
-		quickBtns.push(E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-action',
-			'click': function() {
-				setInputValue(inputEl, 'HKG,MFM');
-				refreshBadges();
-			}
-		}, _('僅排除港澳 (HKG,MFM)')));
-	} else {
-		quickBtns.push(E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-action',
-			'click': function() {
-				setInputValue(inputEl, 'NRT,KIX,ICN,SIN,TPE,SJC,LAX,ORD');
-				refreshBadges();
-			}
-		}, _('填入常用非香港 (日/韓/新/台/美)')));
-		quickBtns.push(E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-positive',
-			'click': function() {
-				setInputValue(inputEl, getAllSupportedAiColos().join(','));
-				refreshBadges();
-			}
-		}, _('一鍵勾選全球支援 AI 地區')));
-	}
-	quickBtns.push(E('button', {
-		'type': 'button',
-		'class': 'btn cbi-button cbi-button-reset',
-		'click': function() {
-			setInputValue(inputEl, '');
-			refreshBadges();
-		}
-	}, _('清空全部')));
-
-	ui.showModal(_('Cloudflare 全球機房代碼表 (-cfcolo)'), [
-		E('p', { 'style': 'margin-bottom:8px;' },
-			isBlacklist
-				? _('目前為【黑名單模式】：紅色標記的機房將被排除，其餘全球機房全數收錄（留空代表全部允許）。')
-				: _('目前為【白名單模式】：藍色標記的機房將被保留（留空代表全部允許）。')),
-		searchInput,
-		E('div', { 'style': 'margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap;' }, quickBtns),
-		E('div', {
-			'style': 'max-height:52vh; overflow-y:auto; padding:6px 8px 6px 2px; overscroll-behavior:contain; transform:translateZ(0); backface-visibility:hidden;'
-		}, groupNodes),
-		E('div', { 'class': 'right', 'style': 'margin-top:12px;' }, [
-			E('button', {
-				'type': 'button',
-				'class': 'btn cbi-button cbi-button-positive',
-				'click': ui.hideModal
-			}, _('完成並關閉'))
-		])
-	]);
-}
-
-function formatPhase(phase) {
-	var map = {
-		idle: _('空閒待命'),
-		collecting_sources: _('正在抓取與合併 IP 源...'),
-		probing: _('正在進行延遲與下載測速...'),
-		syncing: _('正在上傳至 GitHub...')
-	};
-	return map[phase] || phase || _('未知');
-}
-
-function formatSyncStatus(st) {
-	var map = {
-		never: _('尚未執行'),
-		success: _('上傳成功'),
-		unchanged: _('內容無變化（已略過）'),
-		failed: _('上傳失敗（請檢視日誌）'),
-		disabled: _('未啟用遠端同步'),
-		skipped_empty: _('已觸發熔斷保護（保留舊清單）')
-	};
-	return map[st] || st || _('未知');
-}
-
-function formatDirectText(st) {
-	if (!st || !st.direct_connect)
-		return _('已關閉（跟隨系統預設路由）');
-	var wan = st.wan_dev ? st.wan_dev : _('自動偵測');
-	return _('已啟用強制直連（WAN: %s + cgroupv2/nft 旁路）').format(wan);
-}
-
-function renderResultsRows(tbody, data) {
-	while (tbody.firstChild)
-		tbody.removeChild(tbody.firstChild);
-
-	var items = (data && Array.isArray(data.items)) ? data.items : [];
-	if (items.length === 0) {
-		tbody.appendChild(E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td center', 'colspan': '6' }, _('尚無優選結果，請點擊上方「立即執行優選並同步」按鈕。'))
-		]));
-		return;
-	}
-
-	items.forEach(function(item) {
-		tbody.appendChild(E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td' }, String(item.rank || '')),
-			E('td', { 'class': 'td' }, E('code', {}, String(item.ip || ''))),
-			E('td', { 'class': 'td' }, String(item.latency_ms || '-') + ' ms'),
-			E('td', { 'class': 'td' }, String(item.loss || '-')),
-			E('td', { 'class': 'td' }, String(item.speed_mbs || '-') + ' MB/s'),
-			E('td', { 'class': 'td' }, String(item.colo || '-'))
-		]));
-	});
-}
-
-return view.extend({
-	load: function() {
-		return Promise.all([
-			uci.load('cfip'),
-			callGetStatus(),
-			callGetResults(),
-			callGetLog()
-		]);
-	},
-
-	render: function(data) {
-		var statusData = data[1] || {};
-		var resultsData = data[2] || {};
-		var logData = data[3] || {};
-
-		var isRunning = !!statusData.running;
-		var isStopping = false;
-		var optimisticUntil = 0;
-
-		var statusStateEl = E('strong', {}, formatPhase(statusData.phase));
-		var engineEl = E('span', {}, statusData.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）'));
-		var directEl = E('span', {}, formatDirectText(statusData));
-		var lastRunEl = E('span', {}, statusData.last_run || _('尚未執行'));
-		var countEl = E('span', {}, String(statusData.last_count || 0));
-		var syncEl = E('span', {}, formatSyncStatus(statusData.last_sync_status) + (statusData.last_sync_time ? (' (' + statusData.last_sync_time + ')') : ''));
-		var errEl = E('span', { 'style': 'color:#c00;' }, statusData.last_error || '');
-
-		var lastLogText = (logData && logData.log) || '';
-		var logBoxEl = E('pre', {
-			'style': 'max-height:320px; overflow:auto; padding:12px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:14px; line-height:1.5; margin:0; white-space:pre-wrap; overflow-wrap:anywhere;'
-		}, lastLogText || _('（目前尚無日誌紀錄）'));
-
-		var tbody = E('tbody', {});
-		renderResultsRows(tbody, resultsData);
-
-		var runBtn, syncBtn;
-
-		function syncRunButtonState() {
-			if (isRunning) {
-				runBtn.textContent = isStopping ? _('正在停止...') : _('停止優選任務');
-				runBtn.className = 'btn cbi-button cbi-button-negative';
-				runBtn.style.backgroundColor = '#c82333';
-				runBtn.style.borderColor = '#bd2130';
-				runBtn.style.color = '#fff';
-				runBtn.disabled = isStopping;
-				if (syncBtn)
-					syncBtn.disabled = true;
-			} else {
-				runBtn.textContent = _('立即執行優選並同步');
-				runBtn.className = 'btn cbi-button cbi-button-apply';
-				runBtn.style.backgroundColor = '';
-				runBtn.style.borderColor = '';
-				runBtn.style.color = '';
-				runBtn.disabled = false;
-				if (syncBtn)
-					syncBtn.disabled = false;
-			}
-		}
-
-		function applyStatusUpdate(st, r, lg) {
-			var nextLog = (lg && lg.log) || '';
-			statusStateEl.textContent = formatPhase(st.phase);
-			engineEl.textContent = st.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）');
-			directEl.textContent = formatDirectText(st);
-			lastRunEl.textContent = st.last_run || _('尚未執行');
-			countEl.textContent = String(st.last_count || 0);
-			syncEl.textContent = formatSyncStatus(st.last_sync_status) + (st.last_sync_time ? (' (' + st.last_sync_time + ')') : '');
-			errEl.textContent = st.last_error || '';
-
-			if (st.running) {
-				isRunning = true;
-				optimisticUntil = 0;
-			} else if (Date.now() >= optimisticUntil) {
-				isRunning = false;
-				isStopping = false;
-			}
-			syncRunButtonState();
-
-			renderResultsRows(tbody, r);
-			if (nextLog !== lastLogText) {
-				lastLogText = nextLog;
-				logBoxEl.textContent = nextLog || _('（目前尚無日誌紀錄）');
-				logBoxEl.scrollTop = logBoxEl.scrollHeight;
-			}
-		}
-
-		runBtn = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-apply',
-			'click': function(ev) {
-				ev.preventDefault();
-				if (isRunning) {
-					if (isStopping)
-						return;
-					isStopping = true;
-					optimisticUntil = 0;
-					syncRunButtonState();
-					callStopNow().then(function() {
-						ui.addNotification(null, E('p', _('已停止背景優選任務。')), 'info');
-						isRunning = false;
-						isStopping = false;
-						syncRunButtonState();
-						return Promise.all([callGetStatus(), callGetResults(), callGetLog()]).then(function(res) {
-							applyStatusUpdate(res[0] || {}, res[1] || {}, res[2] || {});
-						});
-					}).catch(function(err) {
-						isStopping = false;
-						syncRunButtonState();
-						ui.addNotification(null, E('p', _('停止失敗: ') + String((err && err.message) || err)), 'error');
-					});
-				} else {
-					isRunning = true;
-					isStopping = false;
-					optimisticUntil = Date.now() + 3000;
-					syncRunButtonState();
-					callRunNow().then(function() {
-						ui.addNotification(null, E('p', _('已啟動背景優選任務，可隨時點擊紅色「停止優選任務」按鈕中止。')), 'info');
-					}).catch(function(err) {
-						isRunning = false;
-						optimisticUntil = 0;
-						syncRunButtonState();
-						ui.addNotification(null, E('p', _('啟動失敗: ') + String((err && err.message) || err)), 'error');
-					});
-				}
-			}
-		}, _('立即執行優選並同步'));
-
-		syncBtn = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-action',
-			'click': function(ev) {
-				ev.preventDefault();
-				if (isRunning)
-					return;
-				isRunning = true;
-				isStopping = false;
-				optimisticUntil = Date.now() + 3000;
-				syncRunButtonState();
-				callSyncGithub().then(function() {
-					ui.addNotification(null, E('p', _('已啟動 GitHub 上傳任務。')), 'info');
-				}).catch(function(err) {
-					isRunning = false;
-					optimisticUntil = 0;
-					syncRunButtonState();
-					ui.addNotification(null, E('p', _('啟動失敗: ') + String((err && err.message) || err)), 'error');
-				});
-			}
-		}, _('僅上傳現有清單至 GitHub'));
-
-		syncRunButtonState();
-
-		var dlBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-positive',
-			'click': ui.createHandlerFn(this, function() {
-				var arch = uci.get('cfip', 'main', 'cfst_arch') || 'amd64';
-				ui.addNotification(null, E('p', _('正在下載 CloudflareST (%s)...').format(arch)), 'info');
-				return callDownloadCfst(arch).then(function(res) {
-					if (res && res.ok)
-						ui.addNotification(null, E('p', String(res.message)), 'info');
-					else
-						ui.addNotification(null, E('p', String((res && res.message) || _('下載失敗'))), 'error');
-				});
-			})
-		}, _('下載 / 更新 CloudflareST'));
-
-		var clearLogBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-reset',
-			'click': ui.createHandlerFn(this, function() {
-				return callClearLog().then(function() {
-					lastLogText = '';
-					logBoxEl.textContent = _('（日誌已清空）');
-				});
-			})
-		}, _('清空日誌'));
-
-		var statusSection = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('即時運行狀態')),
-			E('div', { 'class': 'table' }, [
-				E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td left', 'style': 'width:25%' }, _('目前階段')),
-					E('div', { 'class': 'td left' }, statusStateEl)
-				]),
-				E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td left' }, _('測速引擎狀態')),
-					E('div', { 'class': 'td left' }, engineEl)
-				]),
-				E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td left' }, _('直連防代理繞過')),
-					E('div', { 'class': 'td left' }, directEl)
-				]),
-				E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td left' }, _('上次優選時間 / 數量')),
-					E('div', { 'class': 'td left' }, [ lastRunEl, ' / ', countEl, ' IPs' ])
-				]),
-				E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td left' }, _('GitHub 同步狀態')),
-					E('div', { 'class': 'td left' }, [ syncEl, ' ', errEl ])
-				])
-			]),
-			E('div', { 'style': 'margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;' }, [
-				runBtn, syncBtn, dlBtn
-			])
-		]);
-
-		var m, s, o;
-		m = new form.Map('cfip', _('Cloudflare IP 優選與 GitHub 同步'),
-			_('自動收集官方與自訂 IP 源進行延遲/速度篩選，輸出優選清單並定時推送至 GitHub 倉庫。'));
-
-		s = m.section(form.NamedSection, 'main', 'cfip', _('參數設定'));
-		s.anonymous = true;
-		s.addremove = false;
-
-		s.tab('general', _('基礎與測速設定'));
-		s.tab('sources', _('IP 源管理'));
-		s.tab('schedule', _('定時任務'));
-		s.tab('github', _('GitHub 自動上傳'));
-
-		o = s.taboption('general', form.Flag, 'enabled', _('啟用優選插件'));
-		o.rmempty = false;
-
-		o = s.taboption('general', form.Flag, 'direct_connect', _('強制直連測速（繞過本機代理插件）'),
-			_('強烈建議開啟：清除代理環境變數、綁定 WAN 實體出口，避免經由 OpenClash / Passwall / HomeProxy 測速導致失真。'));
-		o.default = '1';
-		o.rmempty = false;
-
-		o = s.taboption('general', form.Flag, 'direct_nft_bypass', _('啟用 cgroupv2 + nftables 代理鏈旁路'),
-			_('僅對測速進程生效（不影響 LAN 設備），自動對代理插件 output 鏈插入臨時 return 並繞過 TUN。'));
-		o.depends('direct_connect', '1');
-		o.default = '1';
-
-		o = s.taboption('general', form.Value, 'direct_iface', _('指定直連 WAN 介面名稱（留空自動偵測）'),
-			_('預設留空會自動取得 network.interface.wan 實體介面（如 pppoe-wan、eth1）。'));
-		o.depends('direct_connect', '1');
-		o.placeholder = 'auto';
-
-		o = s.taboption('general', form.ListValue, 'probe_mode', _('測速引擎模式'));
-		o.value('auto', _('自動（優先 CloudflareST，無二進制則自動用 curl）'));
-		o.value('cfst', _('強制使用 CloudflareST'));
-		o.value('curl', _('僅使用內建輕量 curl'));
-
-		o = s.taboption('general', form.ListValue, 'cfst_arch', _('CloudflareST 目標架構'));
-		o.value('amd64', 'x86_64 (amd64)');
-		o.value('arm64', 'ARM64 (aarch64)');
-		o.value('armv7', 'ARMv7');
-		o.value('386', 'x86 (32-bit)');
-
-		o = s.taboption('general', form.ListValue, 'github_proxy_preset', _('GitHub 下載反代鏡像（用於下載 CloudflareST）'),
-			_('若路由器直連 github.com 下載二進制檔緩慢或失敗，可選擇鏡像加速（不會用於傳送 PAT Token）。'));
-		o.value('', _('不使用反代（直連 / 走路由器預設網路）'));
-		o.value('https://ghfast.top', 'ghfast.top（韓國首爾節點）');
-		o.value('https://gh-proxy.org', 'gh-proxy.org（gh-proxy 官方新網域）');
-		o.value('https://gh-proxy.com', 'gh-proxy.com（高穩定公益鏡像）');
-		o.value('https://ghproxy.net', 'ghproxy.net（高可用公益鏡像）');
-		o.value('https://cdn.gh-proxy.com', 'cdn.gh-proxy.com（CDN 加速節點）');
-		o.value('https://ghfile.geekertao.top', 'ghfile.geekertao.top（通用加速鏡像）');
-		o.value('custom', _('自定義反代地址'));
-
-		o = s.taboption('general', form.Value, 'github_api_proxy', _('自定義 GitHub 下載反代地址'));
-		o.depends('github_proxy_preset', 'custom');
-		o.placeholder = 'https://your-gh-proxy.example.com';
-
-		o = s.taboption('general', form.Value, 'cfst_bin', _('CloudflareST 執行檔路徑'));
-		o.default = '/usr/bin/cfst';
-
-		o = s.taboption('general', form.Flag, 'httping', _('啟用 HTTPing 延遲測速（支援機房黑/白名單過濾）'),
-			_('開啟後改用 HTTP 協定測速。若搭配自建免費 Cloudflare Worker，請保持開啟「自動展開 /24」以讓第 1 輪改走官方 /cdn-cgi/trace 探針，避免消耗超過 10 萬次/日額度。'));
-		o.default = '0';
-
-		o = s.taboption('general', form.ListValue, 'colo_mode', _('機房過濾模式'));
-		o.depends('httping', '1');
-		o.value('blacklist', _('黑名單模式（排除下方填入的機房，其餘全球機房全部允許）'));
-		o.value('whitelist', _('白名單模式（僅保留下方填入的機房）'));
-		o.default = 'blacklist';
-
-		o = s.taboption('general', form.Value, 'cfcolo', _('機房代碼列表 (-cfcolo，留空不限地區)'),
-			_('點擊右側「?」按鈕可開啟全球 300+ 機房表並一鍵排除不支援 AI 的地區；多個代碼以英文逗號分隔。'));
-		o.depends('httping', '1');
-		o.placeholder = 'HKG,MFM,DME,LED,MSQ';
-		o.renderWidget = function(section_id, option_index, cfgvalue) {
-			var widget = form.Value.prototype.renderWidget.apply(this, [section_id, option_index, cfgvalue]);
-			var inputEl = (widget.tagName === 'INPUT') ? widget : (widget.querySelector('input') || widget);
-			var helpBtn = E('button', {
-				'type': 'button',
-				'class': 'btn cbi-button cbi-button-neutral',
-				'style': 'margin-left:6px; min-width:30px; font-weight:bold;',
-				'title': _('檢視 Cloudflare 全球機房代碼表'),
-				'click': function(ev) {
-					ev.preventDefault();
-					showColoModal(inputEl);
-				}
-			}, '?');
-			return E('div', { 'style': 'display:flex; align-items:center; flex-wrap:nowrap;' }, [
-				widget,
-				helpBtn
-			]);
-		};
-
-		o = s.taboption('general', form.Value, 'verify_domain', _('自訂驗證網域 / URL（過濾 403 不可用 IP）'),
-			_('填入你自己的網域或 WebSocket 端點（如 https://your.domain.com/ws）。測速後會以真實 TLS SNI 實測，自動剔除回傳 403 的 IP。'));
-		o.placeholder = 'https://your.domain.com/ws';
-
-		o = s.taboption('general', form.Flag, 'verify_ws', _('驗證時模擬 WebSocket Upgrade 握手'),
-			_('若同時開啟「自動展開 /24」，第一輪已同步完成網域連通性與 WebSocket 驗證，第二輪將直接略過重複的網域檢查以大幅提速。'));
-		o.default = '1';
-
-		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
-		o.datatype = 'range(1,200)';
-		o.default = '10';
-
-		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（依下載速度降序）'),
-			_('開啟後第一輪僅測延遲/機房並做網域 (WS) 預篩，通過後展開命中的 /24 全量 254 IP 於第二輪完整測速。'));
-		o.default = '1';
-
-		o = s.taboption('general', form.Value, 'pass2_delay', _('第 2 輪啟動前冷卻延遲 (秒，防限流)'),
-			_('第 1 輪結束後暫停幾秒再啟動第 2 輪完整掃描，建議設為 15–30 秒避免短時高頻限流（0 表示不延遲）。'));
-		o.depends('auto_expand_24', '1');
-		o.datatype = 'range(0,300)';
-		o.default = '15';
-
-		o = s.taboption('general', form.Flag, 'auto_save_24', _('自動將新發現的黃金 /24 網段加入「自訂 IP 源」'),
-			_('開啟後每次掃描若有新的 /24 網段通過所有驗證，會自動去重並全部新增至「IP 源管理 → 自訂 IP 源」。'));
-		o.default = '0';
-
-		o = s.taboption('general', form.ListValue, 'output_format', _('本地與上傳清單格式'));
-		o.value('ip_only', _('純 IP（每行一個）'));
-		o.value('ip_comment', _('IP#節點(城市):延遲 | 速度（如 104.21.231.10#SEA(西雅圖):348ms | 27.76 MB/s）'));
-		o.value('csv', _('完整 CSV（含排名/延遲/丟包/速度）'));
-
-		o = s.taboption('general', form.Value, 'output_file', _('本地輸出檔案路徑'));
-		o.default = '/etc/cfip/best_ips.txt';
-
-		o = s.taboption('general', form.Value, 'min_latency', _('最小平均延遲下限 (ms，過濾本機代理迴環)'),
-			_('設為 1 可自動過濾小於 1 ms 的本機代理迴環假延遲；設為 0 則不限制。'));
-		o.datatype = 'uinteger';
-		o.default = '1';
-
-		o = s.taboption('general', form.Value, 'max_latency', _('最大平均延遲上限 (ms)'));
-		o.datatype = 'uinteger';
-		o.default = '250';
-
-		o = s.taboption('general', form.Value, 'min_speed', _('最低下載速度下限 (MB/s，0 表示不限)'));
-		o.default = '0';
-
-		o = s.taboption('general', form.Flag, 'filter_zero_speed', _('過濾下載失敗（0.00 MB/s / N/A）節點'),
-			_('開啟後只要有有效下載測速結果，會自動排除下載速度為 0.00 MB/s 的失敗 IP。'));
-		o.default = '1';
-
-		o = s.taboption('general', form.Value, 'threads', _('延遲測速並發線程數'));
-		o.datatype = 'range(1,1000)';
-		o.default = '200';
-
-		o = s.taboption('general', form.ListValue, 'speed_url_preset', _('下載測速 URL 來源（須為 Cloudflare CDN）'),
-			_('僅可使用套用 Cloudflare CDN 的網址（Steam / Microsoft / Apple 不走 Cloudflare CDN 會回 403）。推薦 Parallels 或社群 200MB 源。'));
-		o.value('https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg', _('Parallels v17 官方 DMG (Cloudflare CDN 300MB・推薦)'));
-		o.value('https://download.parallels.com/desktop/v18/18.0.1-53056/ParallelsDesktop-18.0.1-53056.dmg', _('Parallels v18 官方 DMG (Cloudflare CDN ~300MB+)'));
-		o.value('https://download.parallels.com/desktop/v15/15.1.5-47309/ParallelsDesktop-15.1.5-47309.dmg', _('Parallels v15 官方 DMG (Cloudflare CDN 200MB)'));
-		o.value('https://w.7rs.net/speedtest/200MiB.test', _('CloudflareST 官方收錄 Workers 測速 (w.7rs.net 200MiB)'));
-		o.value('https://down2.178965.xyz/download/200MB.zip', _('CloudflareST 官方收錄 CDN 測速 (down2.178965.xyz 200MB)'));
-		o.value('https://cfspeed.520131420.xyz/200mb.bin', _('CloudflareST 官方收錄 CDN 測速 (cfspeed 200MB)'));
-		o.value('https://speed.cloudflare.com/__down?bytes=99999999', _('Cloudflare 官方測速 (95MB，有每日總流量配額限制)'));
-		o.value('custom', _('自定義測速 URL'));
-		o.default = 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg';
-
-		o = s.taboption('general', form.Value, 'speed_url', _('自定義下載測速 URL'));
-		o.depends('speed_url_preset', 'custom');
-		o.default = 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg';
-
-		o = s.taboption('general', form.Flag, 'auto_switch_speed_url', _('出現 0 MB/s 或配額滿時智慧換源重測'),
-			_('建議開啟：偵測到 0.00 MB/s 或 429/403 配額限制時，自動跳過同主機網址並優先切換至不同來源（先預檢可用性再針對失敗 IP 重測，最多輪替 3 個跨源備援）。'));
-		o.default = '1';
-
-		o = s.taboption('sources', form.Flag, 'include_cf_v4', _('包含 Cloudflare 官方即時 IPv4 段'),
-			_('優先從官方 https://www.cloudflare.com/ips-v4 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
-		o.default = '1';
-
-		o = s.taboption('sources', form.Flag, 'include_cf_v6', _('包含 Cloudflare 官方即時 IPv6 段'),
-			_('優先從官方 https://www.cloudflare.com/ips-v6 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
-		o.default = '0';
-
-		o = s.taboption('sources', form.TextValue, 'custom_ips', _('自訂 IP 源（自動識別 IP / CIDR / 訂閱 URL）'),
-			_('每行輸入一筆，可自由混用 IP（1.1.1.1 / 1.1.1.1:443#備註）、CIDR 網段或遠端訂閱網址（https://...），支援以 # 開頭的註解。'));
-		o.rows = 10;
-		o.placeholder = '104.16.0.0/13\n1.1.1.1\nhttps://example.com/cf_ips.txt';
-
-		o = s.taboption('schedule', form.Flag, 'cron_enabled', _('啟用定時自動優選'));
-		o.rmempty = false;
-
-		o = s.taboption('schedule', form.ListValue, 'cron_preset', _('執行週期'));
-		o.value('*/30 * * * *', _('每 30 分鐘一次'));
-		o.value('0 * * * *', _('每 1 小時一次'));
-		o.value('0 */3 * * *', _('每 3 小時一次'));
-		o.value('0 */6 * * *', _('每 6 小時一次'));
-		o.value('0 */12 * * *', _('每 12 小時一次'));
-		o.value('0 4 * * *', _('每天凌晨 04:00'));
-		o.value('custom', _('自訂 Cron 表達式'));
-
-		o = s.taboption('schedule', form.Value, 'cron_expr', _('自訂 Cron 表達式'));
-		o.depends('cron_preset', 'custom');
-		o.placeholder = '0 */4 * * *';
-
-		o = s.taboption('github', form.Flag, 'github_enabled', _('優選後自動上傳至 GitHub'));
-		o.rmempty = false;
-
-		o = s.taboption('github', form.Value, 'github_repo', _('目標倉庫 (owner/repo)'));
-		o.placeholder = 'yourname/cf-best-ips';
-
-		o = s.taboption('github', form.Value, 'github_branch', _('目標分支 (Branch)'));
-		o.default = 'main';
-
-		o = s.taboption('github', form.Value, 'github_path', _('倉庫內目標檔案路徑'));
-		o.default = 'best_ips.txt';
-
-		o = s.taboption('github', form.Value, 'github_token', _('GitHub Fine-grained PAT Token'),
-			_('需具備目標倉庫 Contents Read & Write 權限；儲存在 /etc/config/cfip (0600)。'));
-		o.password = true;
-
-		o = s.taboption('github', form.Value, 'commit_message', _('Git Commit 訊息'));
-		o.default = 'chore(cfip): update best Cloudflare IPs';
-
-		o = s.taboption('github', form.Value, 'github_upload_proxy', _('自建 GitHub API 反代地址 (可選)'),
-			_('僅建議填寫自建的 api.github.com 反代（如 Cloudflare Workers）。切勿將 PAT Token 傳送給第三方公開下載站。'));
-		o.placeholder = 'https://your-api-proxy.example.com';
-
-		o = s.taboption('github', form.Flag, 'skip_unchanged', _('內容無變化時略過提交'));
-		o.default = '1';
-
-		var resultsSection = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('最新優選 IP 清單（依下載速度由高到低排序）')),
-			E('table', { 'class': 'table' }, [
-				E('thead', {}, [
-					E('tr', { 'class': 'tr table-titles' }, [
-						E('th', { 'class': 'th' }, _('排名')),
-						E('th', { 'class': 'th' }, _('IP 位址')),
-						E('th', { 'class': 'th' }, _('平均延遲')),
-						E('th', { 'class': 'th' }, _('丟包率')),
-						E('th', { 'class': 'th' }, _('下載速度')),
-						E('th', { 'class': 'th' }, _('節點 / 來源'))
-					])
-				]),
-				tbody
-			])
-		]);
-
-		var logSection = E('div', { 'class': 'cbi-section' }, [
-			E('div', { 'style': 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;' }, [
-				E('h3', { 'style': 'margin:0;' }, _('運行日誌（超過 5MB 自動清除 / 機密 Token 已遮罩）')),
-				clearLogBtn
-			]),
-			logBoxEl
-		]);
-
-		poll.add(function() {
-			return Promise.all([
-				callGetStatus(),
-				callGetResults(),
-				callGetLog()
-			]).then(function(res) {
-				applyStatusUpdate(res[0] || {}, res[1] || {}, res[2] || {});
-			});
-		}, 3);
-
-		return m.render().then(function(formEl) {
-			var container = E('div', { 'class': 'cbi-map' }, [
-				statusSection,
-				formEl,
-				resultsSection,
-				logSection
-			]);
-			window.requestAnimationFrame(function() {
-				logBoxEl.scrollTop = logBoxEl.scrollHeight;
-			});
-			return container;
-		});
-	}
-});
+## File: Makefile
+````/Makefile
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=luci-app-cfip
+PKG_VERSION:=1.0.1
+PKG_RELEASE:=1
+PKG_LICENSE:=GPL-3.0-or-later
+PKG_MAINTAINER:=cfip
+
+LUCI_TITLE:=LuCI support for Cloudflare IP Optimizer and GitHub Sync
+LUCI_DEPENDS:=+luci-base +curl +ca-bundle +jshn
+LUCI_PKGARCH:=all
+
+include $(TOPDIR)/feeds/luci/luci.mk
+
+# call BuildPackage - OpenWrt buildroot signature
 
 ````
 
