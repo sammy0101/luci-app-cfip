@@ -669,6 +669,10 @@ return view.extend({
 		o.depends('speed_url_preset', 'custom');
 		o.default = 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg';
 
+		o = s.taboption('general', form.Flag, 'auto_switch_speed_url', _('出現 0 MB/s 或配額滿時自動換源重測'),
+			_('建議開啟：偵測到 0.00 MB/s 或 429 滿額時，僅針對失敗的 0 MB/s IP 自動切換至備用測速源重測（最多輪替 2 個備援源）。'));
+		o.default = '1';
+
 		o = s.taboption('sources', form.Flag, 'include_cf_v4', _('包含 Cloudflare 官方即時 IPv4 段'),
 			_('優先從官方 https://www.cloudflare.com/ips-v4 即時抓取最新列表，離線或失敗時自動降級內建清單。'));
 		o.default = '1';
