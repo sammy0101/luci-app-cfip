@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Thu Dec 10 14:44:48 UTC 2026
+Generated on: Thu Dec 10 14:52:06 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -551,6 +551,7 @@ PREV_SYNC_STATUS="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_sync_status' 2>/
 PREV_SYNC_TIME="$(jsonfilter -i "$CFIP_STATE_FILE" -e '@.last_sync_time' 2>/dev/null || echo '')"
 STATE_FINALIZED=0
 
+# shellcheck disable=SC2329
 cfip_cleanup_run() {
 	cfip_direct_leave
 	if [ "$STATE_FINALIZED" -eq 0 ]; then
@@ -563,7 +564,7 @@ cfip_cleanup_run() {
 	rm -f "${CFIP_RUN_DIR}/stop_requested"
 	cfip_release_lock
 }
-trap 'cfip_cleanup_run' EXIT INT TERM
+trap cfip_cleanup_run EXIT INT TERM
 
 if [ "$MODE" = "sync_only" ]; then
 	cfip_write_state 1 "syncing" "$PREV_LAST_RUN" "$PREV_COUNT" "$PREV_SYNC_STATUS" "$PREV_SYNC_TIME" ""
