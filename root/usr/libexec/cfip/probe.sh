@@ -3,10 +3,10 @@
 CFIP_GLOBAL_COLOS="HKG,MFM,TPE,KHH,NRT,KIX,FUK,OKA,ICN,SIN,KUL,JHB,KCH,BKK,CNX,URT,MNL,CEB,CRK,CGY,CGK,DPS,JOG,MLG,HAN,SGN,DAD,PNH,VTE,BWN,GUM,ULN,DEL,BOM,BLR,MAA,HYD,CCU,AMD,PNQ,COK,CNN,CJB,IXC,JAI,LKO,PAT,BBI,AGR,KNU,NAG,BDQ,UDR,AIP,LUH,JRG,TEZ,DAC,CGP,CMB,MLE,KTM,PBH,ISB,KHI,LHE,NQZ,FRU,DYU,PKX,SHA,CAN,SZX,FUO,FOC,HAK,SJW,TNA,TAO,KHN,KWE,HGH,CZX,KMG,CGO,TYN,CSX,DLC,CKG,XFN,JXG,XIY,TEN,HYN,ACX,LYA,AVA,LHW,WUH,CGD,SJC,LAX,SFO,SMF,SAN,SEA,PDX,LAS,PHX,DEN,SLC,ABQ,HNL,ANC,ORD,DFW,IAH,AUS,SAT,OKC,MCI,STL,OMA,MSP,FSD,MEM,BNA,IAD,EWR,JFK,BOS,PHL,PIT,CLE,CMH,CVG,DTW,IND,CLT,RDU,ATL,MIA,TPA,JAX,TLH,BGR,ORF,RIC,YYZ,YUL,YVR,YYC,YWG,YXE,YHZ,MEX,GDL,QRO,MTY,GUA,SJU,KIN,SDQ,STI,BGI,LHR,MAN,DUB,AMS,BRU,LUX,CDG,LYS,MRS,BOD,FRA,MUC,DUS,TXL,HAM,STR,ZRH,GVA,VIE,BTS,PRG,WAW,WRO,BUD,OTP,SOF,BEG,ZAG,LJU,SKP,TIA,PRN,ATH,SKG,MAD,BCN,LIS,MXP,FCO,PMO,MLA,LCA,CPH,ARN,GOT,OSL,HEL,KEF,TLL,RIX,VNO,KBP,KIV,IST,ADB,TBS,ALA,AKX,DME,LED,MSQ,GRU,GIG,VCP,BSB,CNF,CWB,POA,FLN,FOR,REC,SSA,BEL,MAO,GYN,VIX,CGB,PMW,UDI,RAO,SJP,SJK,SOD,QWJ,ARU,CFC,XAP,JOI,NVT,JDO,CAW,EZE,COR,NQN,SCL,ARI,ASU,BOG,MDE,CLO,BAQ,LIM,UIO,GYE,LPB,PTY,SJO,TGU,SAP,GEO,PBM,POS,GND,DXB,DOH,BAH,KWI,MCT,DMM,RUH,JED,AMM,BEY,TLV,HFA,ZDM,BGW,BSR,EBL,ISU,NJF,XNH,GYD,LLK,EVN,JNB,CPT,DUR,GBE,WDH,HRE,MPM,LUN,LLW,TNR,MRU,RUN,NBO,MBA,DAR,KGL,EBB,ADD,JIB,CAI,ALG,ORN,AAE,CZL,TUN,ACC,LOS,DKR,ABJ,ASK,OUA,DLA,FIH,LAD,SYD,MEL,BNE,PER,ADL,CBR,HBA,AKL,CHC,SUV,PPT,NOU"
 
 CFIP_SPEED_URL_POOL="https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg
-https://w.7rs.net/speedtest/200MiB.test
 https://down2.178965.xyz/download/200MB.zip
 https://cfspeed.520131420.xyz/200mb.bin
 https://speed.cloudflare.com/__down?bytes=99999999
+https://w.7rs.net/speedtest/?bytes=209715200
 https://download.parallels.com/desktop/v18/18.0.1-53056/ParallelsDesktop-18.0.1-53056.dmg
 https://download.parallels.com/desktop/v15/15.1.5-47309/ParallelsDesktop-15.1.5-47309.dmg"
 
@@ -46,6 +46,20 @@ cfip_url_port() {
 			*) printf '443' ;;
 		esac
 	fi
+}
+
+cfip_calc_test_dn() {
+	local top_n="${1:-10}"
+	local has_verify="${2:-0}"
+	local dn
+	if [ "$has_verify" = "1" ]; then
+		dn=$((top_n * 2 + 20))
+		[ "$dn" -lt 50 ] && dn=50
+	else
+		dn=$((top_n + 15))
+		[ "$dn" -lt 25 ] && dn=25
+	fi
+	printf '%s' "$dn"
 }
 
 cfip_pick_fallback_speed_url() {
@@ -150,15 +164,18 @@ cfip_check_speed_url_alive() {
 cfip_extract_zero_speed_ips() {
 	local csv_file="$1"
 	local out_file="$2"
+	local max_n="${3:-0}"
 	[ -s "$csv_file" ] || { : > "$out_file"; return 1; }
-	awk -F',' '
+	awk -F',' -v max_n="$max_n" '
 	NR == 1 { next }
 	{
 		gsub(/\r/, "", $0)
 		ip = $1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", ip)
 		spd = $6; gsub(/^[[:space:]]+|[[:space:]]+$/, "", spd)
 		if (ip != "" && (spd + 0) <= 0 && !(ip in seen)) {
+			if (max_n > 0 && cnt >= max_n) next
 			seen[ip] = 1
+			cnt++
 			print ip
 		}
 	}' "$csv_file" > "$out_file"
@@ -341,6 +358,7 @@ cfip_probe_cfst() {
 	local disable_dl="${13:-0}"
 	local colo_mode="${14:-whitelist}"
 	local debug_file="${15:-}"
+	local override_dn="${16:-0}"
 	local test_dn cfst_log cfst_rc last_line effective_cfcolo colo_desc row_cnt
 
 	cfcolo="$(cfip_sanitize_cfcolo "$cfcolo")"
@@ -365,12 +383,10 @@ cfip_probe_cfst() {
 		set -- "$@" -dd
 		cfip_log INFO "Running CloudflareST (Pass 1 latency-only -dd): $cfst_bin -n $threads -tll $min_latency -tl $max_latency httping=$httping colo=$colo_desc (direct=$CFIP_DIRECT_ACTIVE)"
 	else
-		if [ "$has_verify" = "1" ]; then
-			test_dn=$((top_n * 2 + 20))
-			[ "$test_dn" -lt 50 ] && test_dn=50
+		if [ "${override_dn:-0}" -gt 0 ] 2>/dev/null; then
+			test_dn="$override_dn"
 		else
-			test_dn=$((top_n + 15))
-			[ "$test_dn" -lt 25 ] && test_dn=25
+			test_dn="$(cfip_calc_test_dn "$top_n" "$has_verify")"
 		fi
 		set -- "$@" -dn "$test_dn"
 		if awk -v s="$min_speed" 'BEGIN{exit (s+0 > 0) ? 0 : 1}'; then
@@ -1199,22 +1215,26 @@ cfip_run_probe() {
 		fi
 	fi
 
-	# Smart cross-host fallback speed_url retry for 0.00 MB/s IPs or quota/429 failure
+	# Smart cross-host fallback speed_url retry for failed download slots within -dn budget
 	if [ "$used_cfst" = "1" ] && [ "$auto_switch" = "1" ]; then
 		local tried_urls="$speed_url"
+		local target_dn
+		target_dn="$(cfip_calc_test_dn "$top_n" "$has_verify")"
 		local retry_round=0
 		local url_probes=0
 		while [ "$retry_round" -lt 3 ] && [ "$url_probes" -lt 6 ]; do
 			local need_full_retry=0
-			local zero_cnt=0
+			local deficit=0
 			if [ "$ok" -ne 0 ] || [ ! -s "$raw_csv" ] || [ "$(cfip_count_csv_rows "$raw_csv" 0)" -eq 0 ]; then
 				need_full_retry=1
 			else
-				local tot_now ok_now
+				local tot_now ok_now effective_dn
 				tot_now="$(cfip_count_csv_rows "$raw_csv" 0)"
 				ok_now="$(cfip_count_csv_rows "$raw_csv" 1)"
-				zero_cnt=$((tot_now - ok_now))
-				if [ "$zero_cnt" -le 0 ]; then
+				effective_dn="$target_dn"
+				[ "$tot_now" -lt "$effective_dn" ] && effective_dn="$tot_now"
+				deficit=$((effective_dn - ok_now))
+				if [ "$deficit" -le 0 ]; then
 					break
 				fi
 			fi
@@ -1250,13 +1270,11 @@ cfip_run_probe() {
 					cfip_log INFO "Smart fallback scan #$retry_round finished: total_rows=$(cfip_count_csv_rows "$raw_csv" 0), speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
 				fi
 			else
-				if cfip_extract_zero_speed_ips "$raw_csv" "$zero_ips"; then
+				if cfip_extract_zero_speed_ips "$raw_csv" "$zero_ips" "$deficit"; then
 					local z_lines
 					z_lines="$(wc -l < "$zero_ips" 2>/dev/null || echo 0)"
-					cfip_log WARN "Detected $z_lines zero-speed (0.00 MB/s) IPs; smart re-test (#$retry_round) with alternate provider URL: $alt_url"
-					local retry_top="$top_n"
-					[ "$z_lines" -gt "$retry_top" ] && retry_top="$z_lines"
-					if cfip_probe_cfst "$zero_ips" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$retry_top" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out"; then
+					cfip_log WARN "Detected $z_lines failed download slots (deficit=$deficit of target -dn $target_dn); smart re-test (#$retry_round) with alternate provider URL: $alt_url"
+					if cfip_probe_cfst "$zero_ips" "$retry_csv" "$cfst_bin" "$threads" "$min_latency" "$max_latency" "$min_speed" "$alt_url" "$z_lines" "$httping" "$cfcolo" "$has_verify" 0 "$colo_mode" "$debug_out" "$z_lines"; then
 						cfip_merge_prefer_nonzero "$raw_csv" "$retry_csv" "$merged_csv"
 						mv "$merged_csv" "$raw_csv"
 						cfip_log INFO "Smart fallback retry #$retry_round merged: speed_ok_rows=$(cfip_count_csv_rows "$raw_csv" 1)"
