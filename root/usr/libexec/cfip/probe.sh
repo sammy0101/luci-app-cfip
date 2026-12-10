@@ -1317,6 +1317,18 @@ cfip_run_probe() {
 				exp_total="$(wc -l < "$expand_src" 2>/dev/null || echo 0)"
 				cfip_log INFO "Pass 1 kept $pass1_cnt verified subnets ($exp_total expanded IPs)"
 
+				# --- Cooldown before Pass 2 depth scan ---
+				if [ "$pass2_delay" -gt 0 ]; then
+					cfip_log INFO "Cooldown: waiting ${pass2_delay}s before Pass 2 depth scan to avoid rate-limiting"
+					sleep "$pass2_delay"
+				fi
+
+				if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+					rm -f "$expand_src" "$retry_src" "$raw_csv" "$debug_out"
+					[ "$direct_connect" = "1" ] && cfip_direct_leave
+					return 1
+				fi
+
 				# --- Pass 2: Full /24 depth scan with HTTPing + cfcolo against speed.cloudflare.com/__down?bytes=0 (0 Worker hits!) ---
 				cfip_log INFO "Pass 2: scanning all $exp_total expanded IPs with CloudflareST HTTPing & colo filter via official 0-byte trace (Worker requests = 0)"
 				: > "$debug_out"
@@ -1336,9 +1348,16 @@ cfip_run_probe() {
 					if [ "$target_dn" -gt 0 ] && cfip_extract_top_candidates "$raw_csv2" "$pass3_src" "$target_dn"; then
 						cp "$pass3_src" "$retry_src"
 
+						# --- Cooldown before Pass 3 download bandwidth scan ---
 						if [ "$pass2_delay" -gt 0 ]; then
 							cfip_log INFO "Cooldown: waiting ${pass2_delay}s before Pass 3 download test to avoid rate-limiting"
 							sleep "$pass2_delay"
+						fi
+
+						if [ -f "${CFIP_RUN_DIR}/stop_requested" ]; then
+							rm -f "$expand_src" "$raw_csv2" "$pass3_src" "$retry_src" "$raw_csv" "$debug_out"
+							[ "$direct_connect" = "1" ] && cfip_direct_leave
+							return 1
 						fi
 
 						# --- Pass 3: Dedicated download bandwidth scan against user speed_url on exactly Top 50-60 IPs ---
