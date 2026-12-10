@@ -30,6 +30,12 @@ var callRunNow = rpc.declare({
 	expect: {}
 });
 
+var callStopNow = rpc.declare({
+	object: 'luci.cfip',
+	method: 'stop_now',
+	expect: {}
+});
+
 var callSyncGithub = rpc.declare({
 	object: 'luci.cfip',
 	method: 'sync_github',
@@ -390,7 +396,7 @@ function renderResultsRows(tbody, data) {
 	var items = (data && Array.isArray(data.items)) ? data.items : [];
 	if (items.length === 0) {
 		tbody.appendChild(E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td center', 'colspan': '6' }, _('尚無優選結果，請點擊上方「立即執行優選」按鈕。'))
+			E('td', { 'class': 'td center', 'colspan': '6' }, _('尚無優選結果，請點擊上方「立即執行優選並同步」按鈕。'))
 		]));
 		return;
 	}
@@ -422,6 +428,10 @@ return view.extend({
 		var resultsData = data[2] || {};
 		var logData = data[3] || {};
 
+		var isRunning = !!statusData.running;
+		var isStopping = false;
+		var optimisticUntil = 0;
+
 		var statusStateEl = E('strong', {}, formatPhase(statusData.phase));
 		var engineEl = E('span', {}, statusData.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）'));
 		var directEl = E('span', {}, formatDirectText(statusData));
@@ -430,23 +440,129 @@ return view.extend({
 		var syncEl = E('span', {}, formatSyncStatus(statusData.last_sync_status) + (statusData.last_sync_time ? (' (' + statusData.last_sync_time + ')') : ''));
 		var errEl = E('span', { 'style': 'color:#c00;' }, statusData.last_error || '');
 
-		var runBtn = E('button', {
+		var lastLogText = (logData && logData.log) || '';
+		var logBoxEl = E('pre', {
+			'style': 'max-height:320px; overflow:auto; padding:12px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:14px; line-height:1.5; margin:0; white-space:pre-wrap; overflow-wrap:anywhere;'
+		}, lastLogText || _('（目前尚無日誌紀錄）'));
+
+		var tbody = E('tbody', {});
+		renderResultsRows(tbody, resultsData);
+
+		var runBtn, syncBtn;
+
+		function syncRunButtonState() {
+			if (isRunning) {
+				runBtn.textContent = isStopping ? _('正在停止...') : _('停止優選任務');
+				runBtn.className = 'btn cbi-button cbi-button-negative';
+				runBtn.style.backgroundColor = '#c82333';
+				runBtn.style.borderColor = '#bd2130';
+				runBtn.style.color = '#fff';
+				runBtn.disabled = isStopping;
+				if (syncBtn)
+					syncBtn.disabled = true;
+			} else {
+				runBtn.textContent = _('立即執行優選並同步');
+				runBtn.className = 'btn cbi-button cbi-button-apply';
+				runBtn.style.backgroundColor = '';
+				runBtn.style.borderColor = '';
+				runBtn.style.color = '';
+				runBtn.disabled = false;
+				if (syncBtn)
+					syncBtn.disabled = false;
+			}
+		}
+
+		function applyStatusUpdate(st, r, lg) {
+			var nextLog = (lg && lg.log) || '';
+			statusStateEl.textContent = formatPhase(st.phase);
+			engineEl.textContent = st.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）');
+			directEl.textContent = formatDirectText(st);
+			lastRunEl.textContent = st.last_run || _('尚未執行');
+			countEl.textContent = String(st.last_count || 0);
+			syncEl.textContent = formatSyncStatus(st.last_sync_status) + (st.last_sync_time ? (' (' + st.last_sync_time + ')') : '');
+			errEl.textContent = st.last_error || '';
+
+			if (st.running) {
+				isRunning = true;
+				optimisticUntil = 0;
+			} else if (Date.now() >= optimisticUntil) {
+				isRunning = false;
+				isStopping = false;
+			}
+			syncRunButtonState();
+
+			renderResultsRows(tbody, r);
+			if (nextLog !== lastLogText) {
+				lastLogText = nextLog;
+				logBoxEl.textContent = nextLog || _('（目前尚無日誌紀錄）');
+				logBoxEl.scrollTop = logBoxEl.scrollHeight;
+			}
+		}
+
+		runBtn = E('button', {
+			'type': 'button',
 			'class': 'btn cbi-button cbi-button-apply',
-			'click': ui.createHandlerFn(this, function() {
-				return callRunNow().then(function() {
-					ui.addNotification(null, E('p', _('已啟動背景優選任務，狀態將自動更新。')), 'info');
-				});
-			})
+			'click': function(ev) {
+				ev.preventDefault();
+				if (isRunning) {
+					if (isStopping)
+						return;
+					isStopping = true;
+					optimisticUntil = 0;
+					syncRunButtonState();
+					callStopNow().then(function() {
+						ui.addNotification(null, E('p', _('已停止背景優選任務。')), 'info');
+						isRunning = false;
+						isStopping = false;
+						syncRunButtonState();
+						return Promise.all([callGetStatus(), callGetResults(), callGetLog()]).then(function(res) {
+							applyStatusUpdate(res[0] || {}, res[1] || {}, res[2] || {});
+						});
+					}).catch(function(err) {
+						isStopping = false;
+						syncRunButtonState();
+						ui.addNotification(null, E('p', _('停止失敗: ') + String((err && err.message) || err)), 'error');
+					});
+				} else {
+					isRunning = true;
+					isStopping = false;
+					optimisticUntil = Date.now() + 3000;
+					syncRunButtonState();
+					callRunNow().then(function() {
+						ui.addNotification(null, E('p', _('已啟動背景優選任務，可隨時點擊紅色「停止優選任務」按鈕中止。')), 'info');
+					}).catch(function(err) {
+						isRunning = false;
+						optimisticUntil = 0;
+						syncRunButtonState();
+						ui.addNotification(null, E('p', _('啟動失敗: ') + String((err && err.message) || err)), 'error');
+					});
+				}
+			}
 		}, _('立即執行優選並同步'));
 
-		var syncBtn = E('button', {
+		syncBtn = E('button', {
+			'type': 'button',
 			'class': 'btn cbi-button cbi-button-action',
-			'click': ui.createHandlerFn(this, function() {
-				return callSyncGithub().then(function() {
+			'click': function(ev) {
+				ev.preventDefault();
+				if (isRunning)
+					return;
+				isRunning = true;
+				isStopping = false;
+				optimisticUntil = Date.now() + 3000;
+				syncRunButtonState();
+				callSyncGithub().then(function() {
 					ui.addNotification(null, E('p', _('已啟動 GitHub 上傳任務。')), 'info');
+				}).catch(function(err) {
+					isRunning = false;
+					optimisticUntil = 0;
+					syncRunButtonState();
+					ui.addNotification(null, E('p', _('啟動失敗: ') + String((err && err.message) || err)), 'error');
 				});
-			})
+			}
 		}, _('僅上傳現有清單至 GitHub'));
+
+		syncRunButtonState();
 
 		var dlBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-positive',
@@ -461,11 +577,6 @@ return view.extend({
 				});
 			})
 		}, _('下載 / 更新 CloudflareST'));
-
-		var lastLogText = (logData && logData.log) || '';
-		var logBoxEl = E('pre', {
-			'style': 'max-height:320px; overflow:auto; padding:12px; background:#1e1e1e; color:#d4d4d4; border-radius:4px; font-size:14px; line-height:1.5; margin:0; white-space:pre-wrap; overflow-wrap:anywhere;'
-		}, lastLogText || _('（目前尚無日誌紀錄）'));
 
 		var clearLogBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-reset',
@@ -567,7 +678,7 @@ return view.extend({
 		o.default = '/usr/bin/cfst';
 
 		o = s.taboption('general', form.Flag, 'httping', _('啟用 HTTPing 延遲測速（支援機房黑/白名單過濾）'),
-			_('開啟後改用 HTTP 協定測速，並可於下方設定機房黑名單或白名單過濾。'));
+			_('開啟後改用 HTTP 協定測速。若搭配自建免費 Cloudflare Worker，請保持開啟「自動展開 /24」以讓第 1 輪改走官方 /cdn-cgi/trace 探針，避免消耗超過 10 萬次/日額度。'));
 		o.default = '0';
 
 		o = s.taboption('general', form.ListValue, 'colo_mode', _('機房過濾模式'));
@@ -604,7 +715,7 @@ return view.extend({
 		o.placeholder = 'https://your.domain.com/ws';
 
 		o = s.taboption('general', form.Flag, 'verify_ws', _('驗證時模擬 WebSocket Upgrade 握手'),
-			_('若同時開啟「自動展開 /24」，僅第一輪驗證 WebSocket Upgrade，第二輪只驗網域可連通性以大幅提速。'));
+			_('若同時開啟「自動展開 /24」，第一輪已同步完成網域連通性與 WebSocket 驗證，第二輪將直接略過重複的網域檢查以大幅提速。'));
 		o.default = '1';
 
 		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
@@ -612,7 +723,7 @@ return view.extend({
 		o.default = '10';
 
 		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（依下載速度降序）'),
-			_('開啟後第一輪僅測延遲/機房並做網域 (WS) 預篩，通過後展開命中的 /24 全量 254 IP 於第二輪完整測速與網域複驗。'));
+			_('開啟後第一輪僅測延遲/機房並做網域 (WS) 預篩，通過後展開命中的 /24 全量 254 IP 於第二輪完整測速。'));
 		o.default = '1';
 
 		o = s.taboption('general', form.Value, 'pass2_delay', _('第 2 輪啟動前冷卻延遲 (秒，防限流)'),
@@ -728,9 +839,6 @@ return view.extend({
 		o = s.taboption('github', form.Flag, 'skip_unchanged', _('內容無變化時略過提交'));
 		o.default = '1';
 
-		var tbody = E('tbody', {});
-		renderResultsRows(tbody, resultsData);
-
 		var resultsSection = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('最新優選 IP 清單（依下載速度由高到低排序）')),
 			E('table', { 'class': 'table' }, [
@@ -762,25 +870,7 @@ return view.extend({
 				callGetResults(),
 				callGetLog()
 			]).then(function(res) {
-				var st = res[0] || {};
-				var r = res[1] || {};
-				var lg = res[2] || {};
-				var nextLog = (lg && lg.log) || '';
-				statusStateEl.textContent = formatPhase(st.phase);
-				engineEl.textContent = st.cfst_ready ? _('CloudflareST 就緒') : _('未安裝 cfst（將自動使用 curl 備援）');
-				directEl.textContent = formatDirectText(st);
-				lastRunEl.textContent = st.last_run || _('尚未執行');
-				countEl.textContent = String(st.last_count || 0);
-				syncEl.textContent = formatSyncStatus(st.last_sync_status) + (st.last_sync_time ? (' (' + st.last_sync_time + ')') : '');
-				errEl.textContent = st.last_error || '';
-				runBtn.disabled = !!st.running;
-				syncBtn.disabled = !!st.running;
-				renderResultsRows(tbody, r);
-				if (nextLog !== lastLogText) {
-					lastLogText = nextLog;
-					logBoxEl.textContent = nextLog || _('（目前尚無日誌紀錄）');
-					logBoxEl.scrollTop = logBoxEl.scrollHeight;
-				}
+				applyStatusUpdate(res[0] || {}, res[1] || {}, res[2] || {});
 			});
 		}, 3);
 
