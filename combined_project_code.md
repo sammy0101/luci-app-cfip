@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Thu Dec 10 10:10:23 UTC 2026
+Generated on: Thu Dec 10 10:17:19 UTC 2026
 
 ## File: root/usr/libexec/cfip/common.sh
 ````sh
@@ -2017,7 +2017,8 @@ config cfip 'main'
 	option pass2_delay '15'
 	option auto_save_24 '0'
 	option speed_url_preset 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg'
-	option speed_url 'https://speed.cloudflare.com/__down?bytes=99999999'
+	option speed_url 'https://download.parallels.com/desktop/v17/17.1.1-51537/ParallelsDesktop-17.1.1-51537.dmg'
+	option auto_switch_speed_url '1'
 	option threads '200'
 	option min_latency '1'
 	option max_latency '250'
