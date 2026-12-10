@@ -124,7 +124,7 @@ var COLO_GROUPS = [
 			['DUS', '杜塞道夫'], ['TXL', '柏林'], ['HAM', '漢堡'], ['STR', '斯圖加特'],
 			['ZRH', '蘇黎世'], ['GVA', '日內瓦'], ['VIE', '維也納'], ['BTS', '布拉提斯拉瓦'],
 			['PRG', '布拉格'], ['WAW', '華沙'], ['WRO', '弗羅茨瓦夫'], ['BUD', '布達佩斯'],
-			['OTP', '布加勒斯特'], ['SOF', '索菲亞'], ['BEG', '貝爾格萊德'], ['ZAG', '薩格勒布'],
+			['OTP', '布加勒斯特'], ['SOF', '索菲亞'], ['BEG', '貝爾格萊德'], ['ZAG', '薩格lerb'],
 			['LJU', '盧比安納'], ['SKP', '斯科普里'], ['TIA', '地拉那'], ['PRN', '普里斯提納'],
 			['ATH', '雅典'], ['SKG', '塞薩洛尼基'], ['MAD', '馬德里'], ['BCN', '巴塞隆納'],
 			['LIS', '里斯本'], ['MXP', '米蘭'], ['FCO', '羅馬'], ['PMO', '巴勒莫'],
@@ -678,7 +678,7 @@ return view.extend({
 		o.default = '/usr/bin/cfst';
 
 		o = s.taboption('general', form.Flag, 'httping', _('啟用 HTTPing 延遲測速（支援機房黑/白名單過濾）'),
-			_('開啟後改用 HTTP 協定測速。若搭配自建免費 Cloudflare Worker，請保持開啟「自動展開 /24」以讓第 1 輪改走官方 /cdn-cgi/trace 探針，避免消耗超過 10 萬次/日額度。'));
+			_('開啟後改用 HTTP 協定測速。若搭配自建免費 Cloudflare Worker，請保持開啟「自動展開 /24」以讓前兩輪走官方 0 流量探針，避免消耗超過 10 萬次/日額度。'));
 		o.default = '0';
 
 		o = s.taboption('general', form.ListValue, 'colo_mode', _('機房過濾模式'));
@@ -715,19 +715,19 @@ return view.extend({
 		o.placeholder = 'https://your.domain.com/ws';
 
 		o = s.taboption('general', form.Flag, 'verify_ws', _('驗證時模擬 WebSocket Upgrade 握手'),
-			_('若同時開啟「自動展開 /24」，第一輪已同步完成網域連通性與 WebSocket 驗證，第二輪將直接略過重複的網域檢查以大幅提速。'));
+			_('若同時開啟「自動展開 /24」，第一輪已同步完成網域連通性與 WebSocket 驗證，後續輪次將直接略過重複的網域檢查以大幅提速。'));
 		o.default = '1';
 
 		o = s.taboption('general', form.Value, 'top_n', _('輸出優選 IP 數量'));
 		o.datatype = 'range(1,200)';
 		o.default = '10';
 
-		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（依下載速度降序）'),
-			_('開啟後第一輪僅測延遲/機房並做網域 (WS) 預篩，通過後展開命中的 /24 全量 254 IP 於第二輪完整測速。'));
+		o = s.taboption('general', form.Flag, 'auto_expand_24', _('自動展開命中 /24 子網深度優選（三輪管線保護配額）'),
+			_('開啟後以三輪管線執行：Pass 1 探針篩選子網並做 WS 預驗 -> Pass 2 走官方 0 流量探針全量精測延遲與機房 (0 Worker 消耗) -> Pass 3 僅抽取 Top 60 IP 進行下載測速 (剛好 60 次請求)。'));
 		o.default = '1';
 
-		o = s.taboption('general', form.Value, 'pass2_delay', _('第 2 輪啟動前冷卻延遲 (秒，防限流)'),
-			_('第 1 輪結束後暫停幾秒再啟動第 2 輪完整掃描，建議設為 15–30 秒避免短時高頻限流（0 表示不延遲）。'));
+		o = s.taboption('general', form.Value, 'pass2_delay', _('各輪啟動前冷卻延遲 (秒，防限流)'),
+			_('在進入第 2 輪全量精篩與第 3 輪下載測速前各暫停指定秒數，建議設為 10–20 秒避免短時高頻限流（0 表示不延遲）。'));
 		o.depends('auto_expand_24', '1');
 		o.datatype = 'range(0,300)';
 		o.default = '15';
