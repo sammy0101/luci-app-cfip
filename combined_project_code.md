@@ -1,5 +1,5 @@
 # Complete Project Codebase
-Generated on: Fri Jan  1 16:34:47 UTC 2027
+Generated on: Fri Jan  1 16:59:10 UTC 2027
 
 ## File: tests/test_cfip.sh
 ````sh
@@ -893,12 +893,17 @@ on:
         required: false
         type: string
         default: ""
+      openwrt_version:
+        description: "OpenWrt SDK version (use 'latest' for newest stable release)"
+        required: false
+        type: string
+        default: "latest"
 
 permissions:
   contents: write
 
 env:
-  OPENWRT_VERSION: "25.12.6"
+  OPENWRT_FALLBACK_VERSION: "25.12.7"
   OPENWRT_TARGET: "x86"
   OPENWRT_SUBTARGET: "64"
   PKG_NAME: "luci-app-cfip"
@@ -926,11 +931,11 @@ jobs:
 
       - name: Syntax check and lint shell scripts
         run: |
-          for f in install.sh root/etc/init.d/cfip root/etc/uci-defaults/99_cfip root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh; do
+          for f in install.sh install-mirror.sh root/etc/init.d/cfip root/etc/uci-defaults/99_cfip root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh; do
             echo "Checking $f"
             dash -n "$f"
           done
-          shellcheck -s dash install.sh root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh
+          shellcheck -s dash install.sh install-mirror.sh root/usr/libexec/rpcd/luci.cfip root/usr/libexec/cfip/*.sh tests/test_cfip.sh
 
       - name: Run unit and circuit-breaker tests
         run: |
@@ -952,10 +957,31 @@ jobs:
             gettext git libncurses5-dev libssl-dev python3-setuptools rsync swig \
             unzip zlib1g-dev file wget zstd jq openssl
 
-      - name: Download and verify OpenWrt 25.12.6 x86/64 SDK
+      - name: Resolve latest OpenWrt SDK version
+        env:
+          INPUT_OPENWRT_VER: ${{ inputs.openwrt_version }}
         run: |
-          BASE_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${OPENWRT_TARGET}/${OPENWRT_SUBTARGET}"
-          curl -fsSL "${BASE_URL}/sha256sums" -o sha256sums
+          VER="${INPUT_OPENWRT_VER:-latest}"
+          if [ -z "$VER" ] || [ "$VER" = "latest" ]; then
+            VER="$(curl -fsSL --http1.1 --retry 3 --retry-delay 2 "https://downloads.openwrt.org/.versions.json" 2>/dev/null | jq -r '.stable_version // empty' 2>/dev/null || true)"
+            if [ -z "$VER" ]; then
+              VER="$(curl -fsSL --http1.1 --retry 3 --retry-delay 2 "https://downloads.openwrt.org/releases/" 2>/dev/null | grep -Eo 'href="[0-9]+\.[0-9]+\.[0-9]+/' | sed -E 's/^href="([^/]+)\//\1/' | sort -V | tail -n 1 || true)"
+            fi
+            if [ -z "$VER" ]; then
+              VER="${OPENWRT_FALLBACK_VERSION}"
+            fi
+          fi
+          if ! printf '%s' "$VER" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?(-rc[0-9]+)?$'; then
+            echo "ERROR: Invalid resolved OpenWrt version '$VER'"
+            exit 1
+          fi
+          echo "OPENWRT_VER=${VER}" >> "$GITHUB_ENV"
+          echo "Resolved OpenWrt SDK version: ${VER}"
+
+      - name: Download and verify OpenWrt ${{ env.OPENWRT_VER }} x86/64 SDK
+        run: |
+          BASE_URL="https://downloads.openwrt.org/releases/${OPENWRT_VER}/targets/${OPENWRT_TARGET}/${OPENWRT_SUBTARGET}"
+          curl -fsSL --http1.1 --retry 5 --retry-delay 3 --retry-all-errors "${BASE_URL}/sha256sums" -o sha256sums
           SDK_TAR=$(awk '/openwrt-sdk-.*-x86-64.*\.(tar\.zst|tar\.xz)$/{print $2; exit}' sha256sums | sed 's/^\*//')
           if [ -z "$SDK_TAR" ]; then
             echo "Failed to resolve SDK filename from sha256sums"
@@ -967,7 +993,7 @@ jobs:
             echo "Failed to resolve SHA256 for ${SDK_TAR}"
             exit 1
           fi
-          curl -fsSL "${BASE_URL}/${SDK_TAR}" -o "${SDK_TAR}"
+          curl -fsSL --http1.1 --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 15 --max-time 600 "${BASE_URL}/${SDK_TAR}" -o "${SDK_TAR}"
           echo "${EXPECTED_SHA}  ${SDK_TAR}" | sha256sum -c -
           mkdir -p openwrt-sdk
           tar -xf "${SDK_TAR}" -C openwrt-sdk --strip-components=1
@@ -981,7 +1007,7 @@ jobs:
           ./scripts/feeds update base packages luci
           ./scripts/feeds install -a
           mkdir -p "package/${PKG_NAME}"
-          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' --exclude='install.sh' ../src-repo/ "package/${PKG_NAME}/"
+          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' --exclude='install.sh' --exclude='install-mirror.sh' ../src-repo/ "package/${PKG_NAME}/"
           RAW_TAG="${INPUT_RELEASE_TAG}"
           if [ -z "$RAW_TAG" ] && [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
             RAW_TAG="${GITHUB_REF#refs/tags/}"
@@ -1061,7 +1087,7 @@ jobs:
       - name: Upload APK & Public Key Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-cfip-openwrt-25.12.6
+          name: luci-app-cfip-openwrt-${{ env.OPENWRT_VER }}
           path: dist/*
 
       - name: Publish GitHub Release
